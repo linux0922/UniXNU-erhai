@@ -116,6 +116,9 @@ def main():
     args.work.mkdir(parents=True, exist_ok=True)
     env = dict(os.environ)
     env.update({
+        # Python randomises string hashing per process; set/dict iteration order then changes
+        # generated file order (alias lists, file lists) and the linked bytes with it.
+        "PYTHONHASHSEED": "0",
         "ERHAI_WORK": str(args.work),
         "ERHAI_TREE": str(tree),
         "ERHAI_BASELINE": str(baseline),

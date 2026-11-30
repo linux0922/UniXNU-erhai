@@ -1,6 +1,7 @@
 """Relink the validated read-only local root profile with the SMP GPU probe."""
 
 import argparse
+import contextlib
 import ast
 import json
 import os
@@ -1067,5 +1068,10 @@ if __name__ == "__main__":
         # Take a short sample and let the normal CPU presentation resume.
         args.s9_present_frames = 4
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix=".erhai-local-gpu-", dir=args.output.parent) as directory:
+    # Deterministic stage name: the linker records object paths in the output, so a
+    # random temp directory makes every build byte-different.
+    directory = args.output.parent / ".erhai-local-gpu"
+    shutil.rmtree(directory, ignore_errors=True)
+    directory.mkdir()
+    with contextlib.nullcontext(directory):
         link(args, Path(directory))

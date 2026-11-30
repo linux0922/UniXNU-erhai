@@ -56,9 +56,12 @@ not, so the Metal plugin is never installed. The desktop profile adds `--gpu-add
 
 Still open:
 
-- **Byte reproducibility.** Five builds from the same sources produced five different kernels. Absolute build
-  paths (dozens of them) are one cause; identical-directory rebuilds also differ, so at least one more source is
-  unidentified.
+- **Byte reproducibility.** Down from "every build differs" to **8 bytes**. Two causes were found and fixed:
+  both the probe and the link stage used `tempfile.mkdtemp`, and the random directory name was embedded in the
+  objects and in the linked image; `PYTHONHASHSEED` was unset, so generated list ordering could change between
+  runs. All object files are now byte-identical across builds. The remaining difference is 8 scattered bytes in
+  `source-kernel.macho` (high-entropy values, offsets around 14.4–16.0 MB) — the field is not identified yet, so
+  image hashes still differ.
 - **Inputs outside the repository.** `GpuAddonReader.o`, the display archive, the base image with its addon and
   trust bundle, and the prepared UniXNU tree. Until they are generated from source, "rebuild from the link" means
   "rebuild the kernel", not "rebuild everything".

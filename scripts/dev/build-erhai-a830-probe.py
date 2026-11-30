@@ -2,11 +2,12 @@
 
 import argparse
 from pathlib import Path
+import contextlib
 import runpy
 import os
 import shlex
+import shutil
 import subprocess
-import tempfile
 
 
 STOP_STAGES = {
@@ -141,7 +142,8 @@ extern "C" void erhai_dpu_flip_test(char *out, unsigned capacity)
     source.write_text(board)
     record = recipe["load_record"](args.tree, recipe["CXX_RECORD"])
     obj = source.with_suffix(".o")
-    flags = [*shlex.split(os.environ.get("ERHAI_REPRO_FLAGS", "")),
+    flags = [f"-ffile-prefix-map={stage}=/erhai/stage",
+             *shlex.split(os.environ.get("ERHAI_REPRO_FLAGS", "")),
         "-I", str(args.source), "-I", str(args.inputs), "-I", str(args.tree / ".cache/xnu-work/osfmk"),
         *recipe["WARNINGS"], "-Wno-self-assign", "-Wno-parentheses-equality",
         "-Wno-missing-designated-field-initializers",
@@ -289,7 +291,8 @@ extern "C" void erhai_dpu_flip_test(char *out, unsigned capacity)
         rpmh = args.source / "platform/sm8750/Sm8750Rpmh.c"
         rpmh_obj = stage / "Sm8750Rpmh.platform.o"
         c_record = recipe["load_record"](args.tree, recipe["C_RECORD"])
-        recipe["compile_one"]((c_record, rpmh, rpmh_obj, recipe["WARNINGS"]))
+        recipe["compile_one"]((c_record, rpmh, rpmh_obj,
+                               [f"-ffile-prefix-map={stage}=/erhai/stage", *recipe["WARNINGS"]]))
         objects = [rpmh_obj if path.name == rpmh_obj.name else path for path in objects]
     defined, _ = recipe["symbols"](objects)
     baseline = set(subprocess.check_output(
@@ -375,5 +378,10 @@ if __name__ == "__main__":
     if args.s9_readback and (not args.present or args.stop_after != "metal"):
         parser.error("--s9-readback requires --present --stop-after metal")
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix=".erhai-a830-probe-", dir=args.output.parent) as directory:
+    # A deterministic stage name keeps the compiled paths stable across builds;
+    # a random temp directory leaks its name into __FILE__ strings and object bytes.
+    directory = args.output.parent / ".erhai-a830-probe"
+    shutil.rmtree(directory, ignore_errors=True)
+    directory.mkdir()
+    with contextlib.nullcontext(directory):
         build(args, Path(directory))
