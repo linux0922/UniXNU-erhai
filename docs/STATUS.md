@@ -35,6 +35,21 @@ addon   57c3b3a6c485a10747a22cfcc810c002ecf47ec5e4458794211b466fa2365cb5
 This image is what the list above was measured on, except the backlight and button rows, which were verified on
 `…-ngp-blauth.img` (`82a1e48f…`) and `…-ngp-buttons.img` (`ebae3111…`).
 
+## Reproduction check (2026-11-30)
+
+A kernel built **from this repository's `drivers/` sources** (`scripts/build-image.py`, flags
+`--auto-s9 --s9-readback`) links and prelinks cleanly, and the resulting kernel carries the current feature set:
+`backlight` (47 symbols), `wifi` (25), `button` (4), `native_legacy_dpu_scan_mask`, `native_legacy_b3a8_copy`.
+
+```
+kernel.compressed  fee9b8caca660865a0fceef61b4499700c5333be67fb9e0289ffd504de97a878
+image              f071c140f7695856ecfcede4ffc839b9ff17aedfbc53094fa97ee01ac10d36d9
+```
+
+The image above is `ngp-buttons.img` with only the kernel replaced; it has **not** been booted yet. Two inputs in
+that run were not repo-built: the display archive came from the maintainer's workspace, and the baseline device
+repo was the maintainer's working tree. See `docs/BUILD.md` for what remains to be made hermetic.
+
 ## What a reviewer should check first
 
 1. Does the display path still produce `NGP x/x/0` with `CPY n=1`? If `CPY` climbs, the CPU is copying frames.

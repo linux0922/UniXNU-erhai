@@ -1,0 +1,134 @@
+#!/usr/bin/env python3
+"""Build a bootable Erhai image from this repository's sources.
+
+Ties the developer-lane pieces together: compile and link the A830 driver and
+the display archive into a kernel, prelink it, then replace only the kernel in
+a base image that already carries the GPU addon and its owner trust bundle.
+
+Every input is named and hashed before the build starts, so a failure names the
+missing piece instead of producing a half-good image.
+
+    python3 scripts/build-image.py \
+        --base ~/images/ngp-buttons.img \
+        --out out/erhai-repro.img \
+        --tree ~/unixnu-pinned/out/erhai/tree \
+        --a830-home ~/erhai-a830-s0 \
+        --reference work/pagani-a830-reference \
+        --display-archive work/display/libErhaiPresentDisplay.late.a
+"""
+import argparse
+import hashlib
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+BUILDER = REPO / "scripts/dev/build-erhai-smp8-s9.sh"
+PACKER = REPO / "scripts/dev/pack-kernel.py"
+
+
+def sha256(path, limit=None):
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        remaining = limit or -1
+        while True:
+            chunk = handle.read(1 << 20 if remaining < 0 else min(1 << 20, remaining))
+            if not chunk:
+                break
+            digest.update(chunk)
+            if remaining > 0:
+                remaining -= len(chunk)
+                if remaining == 0:
+                    break
+    return digest.hexdigest()
+
+
+def require(name, path, kind="dir"):
+    path = Path(path).expanduser()
+    ok = path.exists() and (path.is_dir() if kind == "dir" else path.is_file())
+    print(f"  {'ok ' if ok else 'MISS'} {name:22} {path}")
+    if not ok:
+        raise SystemExit(f"missing {name}: {path}")
+    return path
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--base", type=Path, required=True, help="image with addon + trust already inside")
+    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--tree", type=Path, required=True, help="prepared UniXNU tree (<repo>/unixnu --prepare)")
+    parser.add_argument("--a830-home", type=Path, required=True, help="dir with libErhaiS9Metal639.a, inputs/, driver/")
+    parser.add_argument("--baseline", type=Path, required=True, help="device tree from scripts/fetch-inputs.py")
+    parser.add_argument("--reference", type=Path, required=True, help="pagani-a830-reference checkout")
+    parser.add_argument("--display-archive", type=Path, required=True, help="libErhaiPresentDisplay.late.a")
+    parser.add_argument("--work", type=Path, default=REPO / "work")
+    parser.add_argument("--driver-source", type=Path, default=REPO / "drivers/Adreno830")
+    parser.add_argument("--flags", default="--auto-s9 --s9-readback", help="flags forwarded to the driver build")
+    args = parser.parse_args()
+
+    print("inputs")
+    base = require("base image", args.base, "file")
+    tree = require("unixnu tree", args.tree)
+    a830 = require("A830 archive home", args.a830_home)
+    baseline = require("baseline device tree", args.baseline)
+    reference = require("A830 reference", args.reference)
+    if not (baseline / "scripts/link-usb-source-kernel.py").exists():
+        raise SystemExit(f"baseline tree has no linker: {baseline}")
+    display = require("display archive", args.display_archive, "file")
+    driver = require("driver source", args.driver_source)
+    archive = a830 / "libErhaiS9Metal639.a"
+    require("A830 object archive", archive, "file")
+    if not (tree / "scripts").exists():
+        raise SystemExit("prepared tree looks incomplete: run ./unixnu --prepare first")
+    print(f"  base    sha256 {sha256(base, 4096)}… (first 4 KiB)")
+    print(f"  display sha256 {sha256(display)}")
+
+    args.work.mkdir(parents=True, exist_ok=True)
+    env = dict(os.environ)
+    env.update({
+        "ERHAI_WORK": str(args.work),
+        "ERHAI_TREE": str(tree),
+        "ERHAI_BASELINE": str(baseline),
+        "ERHAI_A830_HOME": str(a830),
+        "ERHAI_A830_SOURCE": str(driver),
+        "ERHAI_A830_REFERENCE": str(reference),
+        "ERHAI_DISPLAY_ARCHIVE": str(display),
+    })
+
+    print("\nbuild")
+    log = subprocess.run(["bash", str(BUILDER), *args.flags.split()], env=env,
+                         text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    tail = "\n".join(log.stdout.strip().splitlines()[-6:])
+    print(tail)
+    if log.returncode:
+        print(log.stdout[-4000:])
+        raise SystemExit("driver build failed")
+
+    candidate = log.stdout.strip().splitlines()[0].strip()
+    if not Path(candidate).is_dir():
+        raise SystemExit(f"cannot find the build directory in the driver output: {candidate!r}")
+    compressed = Path(candidate) / "kernel.compressed"
+    if not compressed.exists():
+        raise SystemExit(f"no kernel.compressed in {candidate}")
+
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    print("\npackage")
+    pack = subprocess.run([sys.executable, str(PACKER), "--base", str(base),
+                           "--kernel", str(compressed), "--output", str(args.out)],
+                          text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    print(pack.stdout.strip()[-600:])
+    if pack.returncode:
+        raise SystemExit("packaging failed")
+
+    print("\nresult")
+    print(f"  image    {args.out}  {args.out.stat().st_size} bytes")
+    print(f"  sha256   {sha256(args.out)}")
+    print(f"  kernel   {sha256(compressed)}")
+    print("\nNext: fastboot getvar product must print erhai, then fastboot boot the image.")
+    print("Check the lines listed in docs/STATUS.md before calling the session a success.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

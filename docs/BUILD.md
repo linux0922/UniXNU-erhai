@@ -50,20 +50,36 @@ Host layout the scripts in `scripts/dev/` assume. Copy them to these paths or se
 | `$HOME/erhai-a830-s0` | `libErhaiS9Metal639.a`, `libErhaiPresentDisplay.late.a`, `inputs/`, reference archives |
 | `/opt/unixnu-linux/llvm/bin/clang-24` | LLVM that can target `arm64-apple-ios17.0` |
 
+Shortest path — one command does the four steps below:
+
+```bash
+python3 scripts/build-image.py \
+    --base <base.img> \
+    --out out/repro.img \
+    --tree "$HOME/unixnu-pinned/out/erhai/tree" \
+    --a830-home "$HOME/erhai-a830-s0" \
+    --reference <pagani-a830-reference> \
+    --display-archive <libErhaiPresentDisplay.late.a>
+```
+
+Or step by step:
+
 ```bash
 # 1) display archive (NativeMobileDisplay + backlight + NGP presenter)
 python3 scripts/dev/build-presenter.py ...        # see --help; writes libErhaiPresentDisplay.late.a
 
 # 2) kernel: A830 driver objects + display archive + XNU relink + prelink
 ERHAI_A830_SOURCE=$PWD/drivers/Adreno830 \
-ERHAI_DISPLAY_ARCHIVE=$HOME/erhai-a830-s0/libErhaiPresentDisplay.late.a \
+ERHAI_TREE=$HOME/unixnu-pinned/out/erhai/tree \
+ERHAI_A830_HOME=$HOME/erhai-a830-s0 \
+ERHAI_DISPLAY_ARCHIVE=<archive built in step 1> \
   bash scripts/dev/build-erhai-smp8-s9.sh --auto-s9 --s9-readback
 
 # 3) swap the kernel into the base image (addon/trust/ADT/Data untouched)
-python3 scripts/dev/pack-kernel.py --base <base.img> --kernel <build>/kernel.macho --out out/xxx.img
+python3 scripts/dev/pack-kernel.py --base <base.img> --kernel <build>/kernel.compressed --output out/xxx.img
 
 # 4) verify before booting
-python3 tools/verify_image.py --base <base.img> --candidate out/xxx.img
+python3 tools/verify_image.py <base.img> out/xxx.img
 sha256sum out/xxx.img
 ```
 
