@@ -49,7 +49,11 @@ python3 scripts/build-image.py --base <ngp-buttons.img> --out out/repro.img \
 ```
 
 The run links 51 GPU objects, prelinks, and packages an image whose kernel carries `backlight` (47 symbols),
-`wifi` (25), `button` (4), `native_legacy_dpu_scan_mask` and `native_legacy_b3a8_copy`:
+`button` (4), `native_legacy_dpu_scan_mask` and `native_legacy_b3a8_copy`.
+
+The Wi-Fi code is linked but **inert** in this image: `erhai_wifi_vrm_*` only runs when `erhai-wifi-vrm-read=1`,
+and the display-side probe only when `erhai-wifi-probe=1`; the base image sets neither. A Wi-Fi-enabled profile
+has not reached the desktop on hardware, so it is outside the acceptance scope here:
 
 ```
 image    20795392 B   e759af230bc7d13e50f5a4af8387c7e31346934f6cfa3cae1c39d7c754c488be
