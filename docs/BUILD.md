@@ -1,0 +1,91 @@
+# Build this board
+
+Target: OnePlus Pad 2 Pro **OPD2413** (`erhai`, SM8750 + Adreno 830), iPadOS **17.7.11 / 21H461**, booted with
+`fastboot boot` from RAM. Nothing here writes a partition.
+
+There are two lanes. Pick by what you have, not by what is convenient.
+
+| Lane | Needs | Produces | Status (2026-11-30) |
+| --- | --- | --- | --- |
+| **A. Hermetic** — upstream `UniXNU` at `upstream.rev` + this repo | macOS 15 runner (Xcode, iPhoneOS SDK), python 3.12 | kernel payload, Metal userspace bundle | works in CI for kernel payload + userspace bundle; **the A830 driver and display sources are not wired into `board.toml` yet** |
+| **B. Developer** — the WSL host trees that produced the current images | Ubuntu/WSL2 + LLVM 24 (Apple target), the three host trees listed below, a known-good base image | a new `kernel.macho` swapped into an existing image | this is how every image in `docs/STATUS.md` was produced |
+
+## Inputs only you can supply
+
+Git in this repository cannot carry these. A build must stop and name the missing one instead of guessing.
+
+1. **iPadOS 17.7.11 (21H461) IPSW** from Apple. `scripts/prepare-gpu-ufs.py` turns it into the local-UFS root
+   volume and the RAM Data seed. Hash every output; the same volume must be used for build and for boot.
+2. **`unique-chip-id`** (a 16-hex-digit per-unit value). `board.toml` marks it `required`; the kernel hangs in
+   `gethostuuid()` without it. Never commit it.
+3. **A macOS host** for `scripts/build-erhai-s9-userspace.py` (Metal plugin + Turnip, signed for iOS). Linux
+   cannot produce this artifact.
+4. **An unlocked bootloader** on an OPD2413.
+
+## Lane A — hermetic
+
+```bash
+python3 scripts/test-upstream.py
+TREE=$(./unixnu --prepare)          # patched cache of UniXNU at upstream.rev
+python3 "$TREE/scripts/test-kernel-source.py"
+UNIXNU_UNIQUE_CHIP_ID=... python3 "$TREE/unixnu" build kernel
+```
+
+`.github/workflows/xnu.yml` runs exactly this on `macos-15` and uploads the kernel payload;
+`.github/workflows/erhai-s9-userspace.yml` builds the Metal/Turnip bundle on `macos-15`. Use these two when you
+only need an artifact.
+
+**Known gap.** The drivers in `drivers/Adreno830/` and `drivers/NativeMobileDisplay/` are compiled today by the
+developer lane, not by `board.toml`. Until they are listed as components, lane A produces a kernel without GPU,
+backlight, NGP hand-off, UEFI-local-storage or Wi-Fi. Track this as the first integration task.
+
+## Lane B — developer (current image pipeline)
+
+Host layout the scripts in `scripts/dev/` assume. Copy them to these paths or set the environment variables.
+
+| Path | What it is |
+| --- | --- |
+| `$HOME/unixnu-pinned/out/erhai/tree` | prepared UniXNU tree (`./unixnu --prepare` from this repo) |
+| `$HOME/erhai-ram-recovery-v2/recovery-local-ufs-touch-nt36536-hid-early-auto` | base image container: UEFI + FAT skeleton + DTB + ADT + Data + trust + a kernel known to boot |
+| `$HOME/erhai-a830-s0` | `libErhaiS9Metal639.a`, `libErhaiPresentDisplay.late.a`, `inputs/`, reference archives |
+| `/opt/unixnu-linux/llvm/bin/clang-24` | LLVM that can target `arm64-apple-ios17.0` |
+
+```bash
+# 1) display archive (NativeMobileDisplay + backlight + NGP presenter)
+python3 scripts/dev/build-presenter.py ...        # see --help; writes libErhaiPresentDisplay.late.a
+
+# 2) kernel: A830 driver objects + display archive + XNU relink + prelink
+ERHAI_A830_SOURCE=$PWD/drivers/Adreno830 \
+ERHAI_DISPLAY_ARCHIVE=$HOME/erhai-a830-s0/libErhaiPresentDisplay.late.a \
+  bash scripts/dev/build-erhai-smp8-s9.sh --auto-s9 --s9-readback
+
+# 3) swap the kernel into the base image (addon/trust/ADT/Data untouched)
+python3 scripts/dev/pack-kernel.py --base <base.img> --kernel <build>/kernel.macho --out out/xxx.img
+
+# 4) verify before booting
+python3 tools/verify_image.py --base <base.img> --candidate out/xxx.img
+sha256sum out/xxx.img
+```
+
+Boot arguments live in `/EFI/UniXNU/unixnu.toml` inside the image; change them with `tools/add_args.py` /
+`tools/flip_args.py` instead of rebuilding. The current profile is `cpus=8 sheng-smp=1 sheng-gpu-handoff=1
+sheng-gpu-desktop-metal=1 sheng-fb-gpu=1 sheng-backlight=1 sheng-tu-debug=sysmem,nocb
+sheng-dpu-pat=50462721`.
+
+## Boot and verify
+
+```bash
+fastboot getvar product          # must print erhai / OPD2413
+fastboot boot out/xxx.img        # temporary boot; never `flash`
+```
+
+Read the screen lines named in `docs/STATUS.md`. A frame counter that does not advance, or `retired<=5` with
+`HID=0`, means the session failed — reboot to Android (hold power ~15 s) and retry once before reporting.
+
+## Known failure modes
+
+| Symptom | Meaning |
+| --- | --- |
+| Logo stuck, `retired=4~5`, `HID=0`, `timeout≈submit` | GPU fence timeout. Intermittent; the same image usually boots on a retry. |
+| Stuck at `ROOT early touch HID start`, `ESR_EL1=0x96000005` | `erhai-usb-diag=1` hit a null pointer in `AppleUSBXDCI`. Do not enable it on 8-core images. |
+| Stuck at `RAM RECOVERY 2 - expanding verified kernel` | `publishCalibration()` path; reverted, do not re-add. |

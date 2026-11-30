@@ -2,6 +2,14 @@
 
 面向一加平板 2 Pro（OPD2413，代号 erhai，SM8750 平台）的 iPadOS / XNU 移植项目。本 fork 继续完善全程 USB 供盘、原生触控和板级驱动，欢迎同型号设备的使用者和开发者一起复现问题、提交日志和修复。
 
+## 当前状态（2026-11-30）
+
+本地 UFS 系统卷已能在 OPD2413 上进入桌面：A830 GPU 参与桌面合成与画面输出，触控、实体按键和原生亮度滑块可用。逐层验收状态和实机证据见 [docs/STATUS.md](docs/STATUS.md)；两条构建路径、必须由使用者自备的输入和已知失败形态见 [docs/BUILD.md](docs/BUILD.md)。给自动化代理的入口是 [AGENTS.md](AGENTS.md)（先跑 `python3 scripts/doctor.py`）。
+
+驱动与显示源码已在 `drivers/Adreno830/`、`drivers/NativeMobileDisplay/`，工具在 `tools/`。把它们接进 `board.toml` 组件、让 `unixnu build kernel` 一条命令出镜像，是下一步的集成工作。
+
+> 以下「USB 供盘」章节是 11 月 19 日那一代实测，仍然有效但不再是主线。
+
 **USB 供盘版已在 OPD2413 上实测。** iPadOS 17.7.11（21H461）通过 Fastboot 临时启动，电脑持续通过 USB 提供 OS 和 SystemOS。平板能从锁屏上滑进入主屏幕，并响应横滑和点按。
 
 **USB 块设备和自动触控源码已公开。** 内核对象和源码内核链接已在现有构建树通过验证。配套驱动归档、预链接和干净环境的整链实测仍在整理。下文的设备进展对应维护者原来的实测版。
