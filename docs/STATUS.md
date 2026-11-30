@@ -37,18 +37,32 @@ This image is what the list above was measured on, except the backlight and butt
 
 ## Reproduction check (2026-11-30)
 
-A kernel built **from this repository's `drivers/` sources** (`scripts/build-image.py`, flags
-`--auto-s9 --s9-readback`) links and prelinks cleanly, and the resulting kernel carries the current feature set:
-`backlight` (47 symbols), `wifi` (25), `button` (4), `native_legacy_dpu_scan_mask`, `native_legacy_b3a8_copy`.
+Verified from a **fresh download of `main`**, with only `scripts/fetch-inputs.py` and four environment paths:
+
+```bash
+curl -L https://codeload.github.com/linux0922/UniXNU-erhai/tar.gz/refs/heads/main | tar xz --strip-components=1
+python3 scripts/fetch-inputs.py --work inputs
+python3 scripts/build-image.py --base <ngp-buttons.img> --out out/repro.img \
+    --tree <prepared UniXNU tree> --a830-home <A830 archives> \
+    --baseline inputs/baseline --reference inputs/reference \
+    --display-archive <libErhaiPresentDisplay.late.a>
+```
+
+The run links 51 GPU objects, prelinks, and packages an image whose kernel carries `backlight` (47 symbols),
+`wifi` (25), `button` (4), `native_legacy_dpu_scan_mask` and `native_legacy_b3a8_copy`:
 
 ```
-kernel.compressed  fee9b8caca660865a0fceef61b4499700c5333be67fb9e0289ffd504de97a878
-image              f071c140f7695856ecfcede4ffc839b9ff17aedfbc53094fa97ee01ac10d36d9
+image   20795392 B   b6eb0593ccd526c86e9270f42223e63bb4fb847b5bb5c29ab95416838cc5f07f
+kernel              69b12ce124ebed6666341080cf5f3f6daa66d0cc6f5109d96fbb5c7bc75e0bdc
 ```
 
-The image above is `ngp-buttons.img` with only the kernel replaced; it has **not** been booted yet. Two inputs in
-that run were not repo-built: the display archive came from the maintainer's workspace, and the baseline device
-repo was the maintainer's working tree. See `docs/BUILD.md` for what remains to be made hermetic.
+Two earlier runs from the same sources produced a different kernel SHA-256 (`3d39f32f…`, `fee9b8ca…`) with a
+different compressed size, so **the build is not yet byte-reproducible**; treat the hashes above as "this run",
+not as a release identity. The cause is not established.
+
+Still outside the repository: the display archive, the base image with its GPU addon and trust bundle, the
+prebuilt `libErhaiS9Metal639.a`, and the prepared UniXNU tree. **The image has not been booted** — the feature
+list above comes from the running baseline, not from this build.
 
 ## What a reviewer should check first
 

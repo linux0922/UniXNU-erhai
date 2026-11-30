@@ -41,6 +41,11 @@ backlight, NGP hand-off, UEFI-local-storage or Wi-Fi. Track this as the first in
 
 ## Lane B — developer (current image pipeline)
 
+```bash
+python3 scripts/fetch-inputs.py --work work/inputs   # pinned baseline tree + A830 reference
+python3 scripts/build-image.py --help                # one command: build, prelink, package, hash
+```
+
 Host layout the scripts in `scripts/dev/` assume. Copy them to these paths or set the environment variables.
 
 | Path | What it is |
