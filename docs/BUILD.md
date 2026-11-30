@@ -78,7 +78,9 @@ ERHAI_A830_SOURCE=$PWD/drivers/Adreno830 \
 ERHAI_TREE=$HOME/unixnu-pinned/out/erhai/tree \
 ERHAI_A830_HOME=$HOME/erhai-a830-s0 \
 ERHAI_DISPLAY_ARCHIVE=<archive built in step 1> \
-  bash scripts/dev/build-erhai-smp8-s9.sh --auto-s9 --s9-readback
+  bash scripts/dev/build-erhai-smp8-s9.sh --auto-s9 --s9-readback \
+    --gpu-addon-reader <GpuAddonReader.o> \
+    --gpu-addon-install --early-touch --s9-register-before-launchd
 
 # 3) swap the kernel into the base image (addon/trust/ADT/Data untouched)
 python3 scripts/dev/pack-kernel.py --base <base.img> --kernel <build>/kernel.compressed --output out/xxx.img
@@ -87,6 +89,12 @@ python3 scripts/dev/pack-kernel.py --base <base.img> --kernel <build>/kernel.com
 python3 tools/verify_image.py <base.img> out/xxx.img
 sha256sum out/xxx.img
 ```
+
+`--auto-s9 --s9-readback` alone is the **diagnostic** profile: it runs the S9 self-test but never installs the GPU
+addon, so `backboardd` has no Metal device (`GPU submit=0 open=0`) while display, touch and backlight still work.
+Add `--gpu-addon-reader` + `--gpu-addon-install` + `--early-touch` + `--s9-register-before-launchd` for the desktop
+profile. `scripts/build-image.py` defaults to the desktop profile and refuses to run the install profile without
+`--reader`.
 
 Boot arguments live in `/EFI/UniXNU/unixnu.toml` inside the image; change them with `tools/add_args.py` /
 `tools/flip_args.py` instead of rebuilding. The current profile is `cpus=8 sheng-smp=1 sheng-gpu-handoff=1

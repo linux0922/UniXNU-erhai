@@ -79,9 +79,13 @@ def main():
     parser.add_argument("--baseline", type=Path, required=True, help="device tree from scripts/fetch-inputs.py")
     parser.add_argument("--reference", type=Path, required=True, help="pagani-a830-reference checkout")
     parser.add_argument("--display-archive", type=Path, required=True, help="libErhaiPresentDisplay.late.a")
+    parser.add_argument("--reader", type=Path, help="GpuAddonReader.o; required by the GPU addon-install profile")
     parser.add_argument("--work", type=Path, default=REPO / "work")
     parser.add_argument("--driver-source", type=Path, default=REPO / "drivers/Adreno830")
-    parser.add_argument("--flags", default="--auto-s9 --s9-readback", help="flags forwarded to the driver build")
+    parser.add_argument("--flags",
+                        default="--auto-s9 --s9-readback --gpu-addon-install --early-touch --s9-register-before-launchd",
+                        help="driver-build flags; the default is the desktop profile. "
+                             "--auto-s9 --s9-readback is the diagnostic profile and does NOT install the GPU addon")
     args = parser.parse_args()
 
     print("inputs")
@@ -93,6 +97,11 @@ def main():
     if not (baseline / "scripts/link-usb-source-kernel.py").exists():
         raise SystemExit(f"baseline tree has no linker: {baseline}")
     display = require("display archive", args.display_archive, "file")
+    reader = None
+    if "--gpu-addon-install" in args.flags:
+        reader = require("addon reader object", args.reader, "file") if args.reader else None
+        if reader is None:
+            raise SystemExit("--gpu-addon-install needs --reader GpuAddonReader.o")
     driver = require("driver source", args.driver_source)
     archive = a830 / "libErhaiS9Metal639.a"
     require("A830 object archive", archive, "file")
@@ -117,7 +126,10 @@ def main():
     })
 
     print("\nbuild")
-    log = subprocess.run(["bash", str(BUILDER), *args.flags.split()], env=env,
+    command = ["bash", str(BUILDER), *args.flags.split()]
+    if reader is not None:
+        command += ["--gpu-addon-reader", str(reader)]
+    log = subprocess.run(command, env=env,
                          text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     tail = "\n".join(log.stdout.strip().splitlines()[-6:])
     print(tail)

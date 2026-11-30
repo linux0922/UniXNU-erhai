@@ -37,45 +37,29 @@ This image is what the list above was measured on, except the backlight and butt
 
 ## Reproduction check (2026-11-30)
 
-Verified from a **fresh download of `main`**, with only `scripts/fetch-inputs.py` and four environment paths:
+**First boot test — partial.** An image built from this repository (kernel only) booted on OPD2413 and reached the
+lock screen. Backlight works: `BL IN=13 DEN=0 OUT=13 REG=0 AUTH=12 CUT=0 RQ=13 W=1481 P=55 backb K=d OTHER=30/0`,
+with `W=1481` above the old 400 floor. The S9 self-test passed (`S9 HW result=0x0 fence=11 bytes=4096 step=8 guard=1`).
+**The GPU did not engage**: `GPU submit=0 fence=11 timeout=0 open=0 mErr=0`, and the panel sat at
+`Metal: waiting for probe log`.
 
-```bash
-curl -L https://codeload.github.com/linux0922/UniXNU-erhai/tar.gz/refs/heads/main | tar xz --strip-components=1
-python3 scripts/fetch-inputs.py --work inputs
-python3 scripts/build-image.py --base <ngp-buttons.img> --out out/repro.img \
-    --tree <prepared UniXNU tree> --a830-home <A830 archives> \
-    --baseline inputs/baseline --reference inputs/reference \
-    --display-archive <libErhaiPresentDisplay.late.a>
-```
+Cause: that image was built with the diagnostic flags `--auto-s9 --s9-readback`. Comparing kernels shows the
+baseline carries `native_gpu_addon_install/prepare/same` and the build did not — the addon-install path is what puts
+`NativeAdrenoMetal` in front of `backboardd`, so without it there is no Metal device at all. Display, touch and
+backlight are independent of that path, which is why they worked.
 
-The run links 51 GPU objects, prelinks, and packages an image whose kernel carries `backlight` (47 symbols),
-`button` (4), `native_legacy_dpu_scan_mask` and `native_legacy_b3a8_copy`.
-
-The Wi-Fi code is linked but **inert** in this image: `erhai_wifi_vrm_*` only runs when `erhai-wifi-vrm-read=1`,
-and the display-side probe only when `erhai-wifi-probe=1`; the base image sets neither. A Wi-Fi-enabled profile
-has not reached the desktop on hardware, so it is outside the acceptance scope here:
+The desktop profile is `--auto-s9 --s9-readback --gpu-addon-reader <GpuAddonReader.o> --gpu-addon-install
+--early-touch --s9-register-before-launchd`, and `scripts/build-image.py` now defaults to it. Rebuilt image not yet
+booted:
 
 ```
-image    20795392 B   e759af230bc7d13e50f5a4af8387c7e31346934f6cfa3cae1c39d7c754c488be
-kernel                87048dc44923b0253f00352f8459057378be4b257e735d6f174c8a9b9de92eef
-inputs                081f0e9d5b654fd71c9cb6348106bbe5215609fe97c012279586592e661f2189
+image    20803584 B   46f277ac55f693de91c08d1995ee9da170334e313711229b6732e186389e7cde
+kernel                25605f7da177af5e7b76758786fc46f9f60699031102cb1335f59535ef7076a8
+inputs                5e2cf5bf73df71ead8b2ba6e3ccdd21a810992c9f2254c8808e8b9d426653f76
 ```
 
-**The build is not byte-reproducible.** Four runs from the same sources gave four different kernels
-(`fee9b8ca…`, `3d39f32f…`, `6a4c4785…`, `87048dc4…`), including two runs in the *same* build directory. Known
-contributors and what is already done about them:
-
-- 71 absolute build paths are still embedded in the kernel (`…/drivers/Adreno830/…`, `…/work/build/…`).
-  `scripts/dev/build-erhai-smp8-s9.sh` now exports `ERHAI_REPRO_FLAGS` (`-ffile-prefix-map=…`) and both compile
-  paths apply it, but some objects are still compiled outside that path.
-- Same-directory rebuilds differ, so there is at least one more source (timestamp or ordering) that is **not**
-  identified.
-
-Until that is fixed, compare builds by the `inputs` digest (sources + base + display archive + flags), not by the
-image hash. The image above has **not been booted**.
-
-Still outside the repository: the display archive, the base image with its GPU addon and trust bundle, the
-prebuilt `libErhaiS9Metal639.a`, and the prepared UniXNU tree.
+`GpuAddonReader.o` is a prebuilt object outside the repository (`/root/erhai-addon-reader-0rij4eit/`), one of the
+inputs still to be brought in. The build is still not byte-reproducible: five runs gave five kernels.
 
 ## What a reviewer should check first
 
