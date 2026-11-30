@@ -104,7 +104,7 @@ sheng-dpu-pat=50462721`.
 ## Boot and verify
 
 ```bash
-fastboot getvar product          # must print erhai / OPD2413
+fastboot getvar product          # prints `sun` on this board; unlocked must be yes
 fastboot boot out/xxx.img        # temporary boot; never `flash`
 ```
 

@@ -24,7 +24,8 @@ older, narrower configuration; the local-UFS + GPU lane is described in `docs/BU
    kernel (lane A or B in `docs/BUILD.md`) → Metal addon + owner trust (macOS only) → image.
 3. Verify: `python3 tools/verify_image.py <base> <image>` (positional), then `sha256sum`. Kernel, addon and
    trust entries must be the only differences from the base unless the change says otherwise.
-4. Boot: `fastboot getvar product` must report `erhai`; then `fastboot boot <image>`.
+4. Boot: `fastboot getvar product` reports `sun` on this board (the SM8750 platform name, not `erhai`), and
+   `fastboot getvar unlocked` must be `yes`; then `fastboot boot <image>`.
 5. Acceptance: check the lines in `docs/STATUS.md`. A counter that does not advance is a failure, not a pass.
 6. Report: image hash, what was tested, what the screen showed, and which of the known failure modes in
    `docs/BUILD.md` matched.
