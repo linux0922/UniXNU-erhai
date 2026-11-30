@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
 scripts=$(dirname "$(realpath "$0")")
-recovery="$HOME/erhai-ram-recovery-v2"
-base="$recovery/recovery-local-ufs-touch-nt36536-hid-early-auto"
-gpu="$HOME/erhai-a830-s0"
-tree="$HOME/unixnu-pinned/out/erhai/tree"
-candidate=$(mktemp -d /mnt/f/erhai-gpu/work/build.XXXXXX)
+recovery=${ERHAI_RECOVERY:-$HOME/erhai-ram-recovery-v2}
+base=${ERHAI_BASE:-$recovery/recovery-local-ufs-touch-nt36536-hid-early-auto}
+gpu=${ERHAI_A830_HOME:-$HOME/erhai-a830-s0}
+tree=${ERHAI_TREE:-$HOME/unixnu-pinned/out/erhai/tree}
+work_root=${ERHAI_WORK:-$PWD/work}
+mkdir -p "$work_root"
+candidate=$(mktemp -d "$work_root/build.XXXXXX")
 echo "$candidate"
-driver_source=${ERHAI_A830_SOURCE:-/mnt/f/erhai-gpu/driver-src}
+driver_source=${ERHAI_A830_SOURCE:-$PWD/drivers/Adreno830}
+reference=${ERHAI_A830_REFERENCE:-$scripts/pagani-a830-reference}
 gpu_archive="$candidate/libErhaiS9Metal639.a"
 display_archive=${ERHAI_DISPLAY_ARCHIVE:-$gpu/libErhaiPresentDisplay.late.a}
 link_options=()
@@ -52,7 +55,7 @@ if (( ${#triangle_options[@]} )); then
     ln -s "$(command -v llvm-nm)" "$candidate/tools/nm"
     PATH="$candidate/tools:$PATH" python3 "$scripts/build-erhai-a830-probe.py" \
         --source "$driver_source" \
-        --tree "$gpu/tree" --reference "$scripts/pagani-a830-reference" \
+        --tree "$gpu/tree" --reference "$reference" \
         --inputs "$gpu/inputs" --driver "$gpu/driver" \
         --baseline "$base/source-kernel.macho" \
         --output "$candidate/triangle-build.a" \
@@ -109,7 +112,7 @@ for option in "${@:2}"; do
         done
         PATH="$candidate/tools:$PATH" python3 "$scripts/build-erhai-a830-probe.py" \
             --source "$driver_source" \
-            --tree "$gpu/tree" --reference "$scripts/pagani-a830-reference" \
+            --tree "$gpu/tree" --reference "$reference" \
             --inputs "$gpu/inputs" --driver "$gpu/driver" \
             --baseline "$base/source-kernel.macho" \
             --output "$candidate/s9-readback-build.a" \

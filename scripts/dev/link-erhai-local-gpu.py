@@ -3,6 +3,7 @@
 import argparse
 import ast
 import json
+import os
 from pathlib import Path
 import runpy
 import shlex
@@ -236,7 +237,8 @@ static void erhai_usb_cable_progress(const char *label) {
 
 
 def link(args, stage):
-    scripts = Path(__file__).parent / "erhai-public-baseline" / "scripts"
+    baseline = Path(os.environ.get("ERHAI_BASELINE") or (Path(__file__).parent / "erhai-public-baseline"))
+    scripts = baseline / "scripts"
     common = runpy.run_path(str(scripts / "link-usb-source-kernel.py"))
     objects = args.tree / common["XNU_OBJECTS"]
     archive_name = common["ARCHIVE"]

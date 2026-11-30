@@ -2,7 +2,7 @@ from pathlib import Path
 import json,subprocess,struct,hashlib,lzma,os,tomllib
 usb=os.environ.get('ERHAI_USB_CANDIDATE')=='1'
 probe=os.environ.get('ERHAI_MUX_PROBE')=='1'
-r=Path('/root/erhai-ram-recovery-v2')
+r=Path(os.environ.get('ERHAI_RECOVERY') or '/root/erhai-ram-recovery-v2')
 d=r/(os.environ.get('ERHAI_VARIANT') or ('recovery7-usb' if usb else 'recovery6-user-progress'));d.mkdir(exist_ok=True)
 cmd=json.loads((r/'amfi/prelink-command.json').read_text());cmd[cmd.index('--output')+1]=str(d/'kernel.macho')
 if kernel_input := os.environ.get('ERHAI_KERNEL_INPUT'):
@@ -11,7 +11,7 @@ cmd+=['--early-security-init','com.apple.driver.AppleMobileFileIntegrity=0xfffff
 if usb:
     cmd+=['--root','com.apple.driver.AppleUSBXDCI','--root','com.apple.driver.AppleUSBDeviceMux']
 if os.environ.get('ERHAI_CPU_DISPLAY') == '1':
-    profile = Path(__file__).parent / 'erhai-public-baseline/board.toml'
+    profile = Path(os.environ.get('ERHAI_BASELINE') or (Path(__file__).parent / 'erhai-public-baseline')) / 'board.toml'
     for bundle in tomllib.loads(profile.read_text())['kernel']['prelink']['roots']:
         if bundle not in cmd:
             cmd += ['--root', bundle]

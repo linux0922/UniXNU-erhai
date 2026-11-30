@@ -22,7 +22,7 @@ older, narrower configuration; the local-UFS + GPU lane is described in `docs/BU
 2. Build or locate, in this order: UEFI → DTB → ADT (`scripts/make-erhai-adt.py`, `--gpu-addon` when the GPU
    addon must be handed over) → Data seed (`scripts/prepare-ram-data.py` or `scripts/prepare-gpu-ufs.py`) →
    kernel (lane A or B in `docs/BUILD.md`) → Metal addon + owner trust (macOS only) → image.
-3. Verify: `python3 tools/verify_image.py --base <base> --candidate <image>`, then `sha256sum`. Kernel, addon and
+3. Verify: `python3 tools/verify_image.py <base> <image>` (positional), then `sha256sum`. Kernel, addon and
    trust entries must be the only differences from the base unless the change says otherwise.
 4. Boot: `fastboot getvar product` must report `erhai`; then `fastboot boot <image>`.
 5. Acceptance: check the lines in `docs/STATUS.md`. A counter that does not advance is a failure, not a pass.
