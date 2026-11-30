@@ -7,8 +7,12 @@ gpu=${ERHAI_A830_HOME:-$HOME/erhai-a830-s0}
 tree=${ERHAI_TREE:-$HOME/unixnu-pinned/out/erhai/tree}
 work_root=${ERHAI_WORK:-$PWD/work}
 mkdir -p "$work_root"
-candidate=$(mktemp -d "$work_root/build.XXXXXX")
+candidate=${ERHAI_BUILD_DIR:-$work_root/build}
+rm -rf "$candidate"
+mkdir -p "$candidate"
 echo "$candidate"
+# Keep absolute paths out of the objects so two checkouts can produce the same kernel.
+export ERHAI_REPRO_FLAGS="-ffile-prefix-map=$PWD=/erhai/src -ffile-prefix-map=$work_root=/erhai/work -ffile-prefix-map=$candidate=/erhai/work/build -ffile-prefix-map=$recovery=/erhai/recovery -ffile-prefix-map=$gpu=/erhai/a830 -ffile-prefix-map=$tree=/erhai/tree"
 driver_source=${ERHAI_A830_SOURCE:-$PWD/drivers/Adreno830}
 reference=${ERHAI_A830_REFERENCE:-$scripts/pagani-a830-reference}
 gpu_archive="$candidate/libErhaiS9Metal639.a"

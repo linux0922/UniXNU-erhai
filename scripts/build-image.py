@@ -44,6 +44,23 @@ def sha256(path, limit=None):
     return digest.hexdigest()
 
 
+
+def tree_digest(paths, extra=()):
+    """Stable digest of the sources and inputs a build consumed."""
+    digest = hashlib.sha256()
+    for root in paths:
+        root = Path(root)
+        for path in sorted(root.rglob("*")):
+            if path.is_file():
+                digest.update(path.relative_to(root).as_posix().encode())
+                digest.update(b"\0")
+                digest.update(hashlib.sha256(path.read_bytes()).digest())
+    for item in extra:
+        digest.update(str(item).encode())
+        digest.update(b"\0")
+    return digest.hexdigest()
+
+
 def require(name, path, kind="dir"):
     path = Path(path).expanduser()
     ok = path.exists() and (path.is_dir() if kind == "dir" else path.is_file())
@@ -81,7 +98,10 @@ def main():
     require("A830 object archive", archive, "file")
     if not (tree / "scripts").exists():
         raise SystemExit("prepared tree looks incomplete: run ./unixnu --prepare first")
-    print(f"  base    sha256 {sha256(base, 4096)}… (first 4 KiB)")
+    print(f"  base    sha256 {sha256(base)}")
+    source_digest = tree_digest([driver, REPO / "scripts/dev", REPO / "baseline"],
+                                extra=[sha256(base), sha256(display), args.flags])
+    print(f"  sources sha256 {source_digest}")
     print(f"  display sha256 {sha256(display)}")
 
     args.work.mkdir(parents=True, exist_ok=True)
@@ -125,6 +145,7 @@ def main():
     print(f"  image    {args.out}  {args.out.stat().st_size} bytes")
     print(f"  sha256   {sha256(args.out)}")
     print(f"  kernel   {sha256(compressed)}")
+    print(f"  inputs   {source_digest}")
     print("\nNext: fastboot getvar product must print erhai, then fastboot boot the image.")
     print("Check the lines listed in docs/STATUS.md before calling the session a success.")
     return 0

@@ -35,7 +35,8 @@ def build_early_touch(baseline, original, stage):
     include = (driver, original.parent, tree / ".cache/xnu-work/osfmk",
                tree / "kits/Sm8750Platform", tree / "drivers/Adreno830/platform/sm8750",
                tree / ".cache/xnu-work/bsd", tree / "build/storage-abi/include")
-    flags = [flag for path in include for flag in ("-I", str(path))]
+    flags = [*shlex.split(os.environ.get("ERHAI_REPRO_FLAGS", ""))]
+    flags += [flag for path in include for flag in ("-I", str(path))]
     flags += ["-mgeneral-regs-only", *build["WARNINGS"], "-Wno-missing-field-initializers", *defines]
     return build["compile_one"](record, cpp, touch / "ErhaiMuxProbe.o", flags)
 
@@ -224,7 +225,8 @@ static void erhai_usb_cable_progress(const char *label) {
     record = build["load_record"](tree, build["CXX_RECORD"])
     include = (driver, original.parent, tree / ".cache/xnu-work/osfmk",
                tree / "kits/Sm8750Platform", tree / "drivers/Adreno830/platform/sm8750")
-    flags = [flag for path in include for flag in ("-I", str(path))]
+    flags = [*shlex.split(os.environ.get("ERHAI_REPRO_FLAGS", ""))]
+    flags += [flag for path in include for flag in ("-I", str(path))]
     flags += ["-mgeneral-regs-only", *build["WARNINGS"], "-Wno-missing-field-initializers"]
     obj = build["compile_one"](record, cpp, usb / "PaganiUsb.o", flags)
     late = usb / "PaganiUsb.late.o"

@@ -52,17 +52,26 @@ The run links 51 GPU objects, prelinks, and packages an image whose kernel carri
 `wifi` (25), `button` (4), `native_legacy_dpu_scan_mask` and `native_legacy_b3a8_copy`:
 
 ```
-image   20795392 B   b6eb0593ccd526c86e9270f42223e63bb4fb847b5bb5c29ab95416838cc5f07f
-kernel              69b12ce124ebed6666341080cf5f3f6daa66d0cc6f5109d96fbb5c7bc75e0bdc
+image    20795392 B   e759af230bc7d13e50f5a4af8387c7e31346934f6cfa3cae1c39d7c754c488be
+kernel                87048dc44923b0253f00352f8459057378be4b257e735d6f174c8a9b9de92eef
+inputs                081f0e9d5b654fd71c9cb6348106bbe5215609fe97c012279586592e661f2189
 ```
 
-Two earlier runs from the same sources produced a different kernel SHA-256 (`3d39f32f…`, `fee9b8ca…`) with a
-different compressed size, so **the build is not yet byte-reproducible**; treat the hashes above as "this run",
-not as a release identity. The cause is not established.
+**The build is not byte-reproducible.** Four runs from the same sources gave four different kernels
+(`fee9b8ca…`, `3d39f32f…`, `6a4c4785…`, `87048dc4…`), including two runs in the *same* build directory. Known
+contributors and what is already done about them:
+
+- 71 absolute build paths are still embedded in the kernel (`…/drivers/Adreno830/…`, `…/work/build/…`).
+  `scripts/dev/build-erhai-smp8-s9.sh` now exports `ERHAI_REPRO_FLAGS` (`-ffile-prefix-map=…`) and both compile
+  paths apply it, but some objects are still compiled outside that path.
+- Same-directory rebuilds differ, so there is at least one more source (timestamp or ordering) that is **not**
+  identified.
+
+Until that is fixed, compare builds by the `inputs` digest (sources + base + display archive + flags), not by the
+image hash. The image above has **not been booted**.
 
 Still outside the repository: the display archive, the base image with its GPU addon and trust bundle, the
-prebuilt `libErhaiS9Metal639.a`, and the prepared UniXNU tree. **The image has not been booted** — the feature
-list above comes from the running baseline, not from this build.
+prebuilt `libErhaiS9Metal639.a`, and the prepared UniXNU tree.
 
 ## What a reviewer should check first
 

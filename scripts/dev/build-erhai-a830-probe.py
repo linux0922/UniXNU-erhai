@@ -3,6 +3,8 @@
 import argparse
 from pathlib import Path
 import runpy
+import os
+import shlex
 import subprocess
 import tempfile
 
@@ -139,7 +141,7 @@ extern "C" void erhai_dpu_flip_test(char *out, unsigned capacity)
     source.write_text(board)
     record = recipe["load_record"](args.tree, recipe["CXX_RECORD"])
     obj = source.with_suffix(".o")
-    flags = [
+    flags = [*shlex.split(os.environ.get("ERHAI_REPRO_FLAGS", "")),
         "-I", str(args.source), "-I", str(args.inputs), "-I", str(args.tree / ".cache/xnu-work/osfmk"),
         *recipe["WARNINGS"], "-Wno-self-assign", "-Wno-parentheses-equality",
         "-Wno-missing-designated-field-initializers",
