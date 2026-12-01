@@ -83,7 +83,8 @@ def main():
     parser.add_argument("--work", type=Path, default=REPO / "work")
     parser.add_argument("--driver-source", type=Path, default=REPO / "drivers/Adreno830")
     parser.add_argument("--flags",
-                        default="--auto-s9 --s9-readback --gpu-addon-install --early-touch --s9-register-before-launchd",
+                        default="--auto-s9 --s9-readback --gpu-addon-install --early-touch --erhai-buttons "
+                             "--s9-register-before-launchd",
                         help="driver-build flags; the default is the desktop profile. "
                              "--auto-s9 --s9-readback is the diagnostic profile and does NOT install the GPU addon")
     args = parser.parse_args()

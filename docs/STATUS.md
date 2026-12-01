@@ -88,31 +88,31 @@ control). Two findings worth keeping:
 Wi-Fi state, unchanged in principle: nine rails readable over SPMI, `smpd4`/`smpf5` disabled, VRM readback
 timeout, SN4 vote ownership unresolved, no PMIC/NoC writes, link training never started.
 
-### Rebuild with the 12-01 sources: blocked at link
+### Rebuild of the 12-01 sources now links
 
-A build from the synced sources stops at the final link with two undefined symbols:
+Getting a build out of the 12-01 sources took three separate fixes, each one only visible after the previous worked:
+
+1. **`--erhai-buttons` was missing.** The button/SPMI code lives in `ErhaiButtons.inc`, compiled into the combined HID
+   object, and that object is only built when the flag is passed. Without it the link failed on `erhai_button_stats`
+   and `erhai_spmi_wifi_rails`.
+2. **The five PCIe/Wi-Fi units were not compiled.** `ErhaiWifi`, `ErhaiWifiMmio`, `ErhaiPcie`, `ErhaiPcieGcc` and
+   `ErhaiQmpV7` sit in the platform layer outside the GEN8 list; the build script now compiles them with the same
+   record and appends them to the archive.
+3. **They were compiled but never archived.** `build-erhai-smp8-s9.sh` copies a fixed object list out of the probe
+   build into `libErhaiS9Metal639.a`; that list did not include the `.wifi.o` members.
+
+With all three, a build against the current sources links and packages:
 
 ```
-_erhai_button_stats      referenced by libErhaiPresentDisplay.late.a(NativeLegacyDisplay.late.o)
-_erhai_spmi_wifi_rails   referenced by libErhaiS9Metal639.a(Adreno830Start.o)
+image    20803584 B   8c1de932ad353e0c3ba9cc2676668e2900ceca63c64179fe1eb5651e7b75ef73
+kernel                41a6abf19df4143fccef3d092e0037269c3b95e4dfa4bbe148a5885ab30a6d07
+inputs                b9a1a78e2d59990ba0b429525148e21cd5570cc0aebe1ad0a959829d52197ff3
 ```
 
-Both are defined in `scripts/dev/ErhaiButtons.inc`, which is compiled into the USB/mux object, not into the display
-archive or the A830 archive. This lane reuses the base image's prebuilt mux object, and that object predates the
-12-01 button/SPMI work — so the repository can currently rebuild the 11-30 feature set, not the 12-01 one. Adding
-`build-usb-kernel-objects.py` (in `baseline/scripts/`) to the pipeline is the next step; nothing here needs a device.
-
-### Later on 12-01
-
-- SN4 readback is no longer a timeout. The poll waited for the slot IRQ flag even after the command had completed and
-  the TCS was idle, so a finished read was reported as `-110` and the slot was never released. `Sm8750Rpmh.c` now
-  accepts idle + issued/completed, reads the response, clears the slot and restores the IRQ bit. On hardware:
-  `SN4=2/0/20004001 TCS=0/9/1/10101`, i.e. response read, TCS Done, no error.
-- `0x20004001` decodes as valid/X/Y set, commit clear. That is command shape, **not** proof of who owns the vote —
-  it must not be written back as a restore value.
-- The newest image (`…-ngp-wifi-rails.img`, built 15:32, `erhai-wifi-rails=1`) adds the minimal power vote for the two
-  disabled rails. It is newer than this handoff's last entry and has not been booted or recorded yet, so treat it as
-  in flight rather than a result.
+The kernel carries `erhai_button_stats`, `erhai_spmi_wifi_rails`, `native_gpu_addon_install`, and the Wi-Fi/PCIe
+units (`ErhaiWifi` 38 symbols, `ErhaiPcie` 20, `ErhaiQmpV7` 8). **Not booted** — this closes the build gap, not the
+verification gap. Two inputs still come from outside the repository: the A830 archive (`libErhaiS9Metal639.a`, must be
+the one matching the sources) and the display archive.
 
 ## What a reviewer should check first
 

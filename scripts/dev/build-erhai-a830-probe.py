@@ -294,6 +294,15 @@ extern "C" void erhai_dpu_flip_test(char *out, unsigned capacity)
         recipe["compile_one"]((c_record, rpmh, rpmh_obj,
                                [f"-ffile-prefix-map={stage}=/erhai/stage", *recipe["WARNINGS"]]))
         objects = [rpmh_obj if path.name == rpmh_obj.name else path for path in objects]
+    # PCIe0/Wi-Fi cold start that the GPU bring-up calls: orchestration, its board glue
+    # (windows, PERST#/WLAN_EN/clock request) and the three backends it drives live in the
+    # platform layer, outside the GEN8 list, so compile them here with the same record.
+    wifi_include = ["-I", str(args.source / "platform/sm8750")]
+    for unit in ("ErhaiWifi.cpp", "ErhaiWifiMmio.cpp", "ErhaiPcie.cpp", "ErhaiPcieGcc.cpp", "ErhaiQmpV7.cpp"):
+        wifi_source = args.source / "platform/sm8750" / unit
+        wifi_object = stage / (wifi_source.stem + ".wifi.o")
+        recipe["compile_one"]((record, wifi_source, wifi_object, flags + wifi_include))
+        objects.append(wifi_object)
     defined, _ = recipe["symbols"](objects)
     baseline = set(subprocess.check_output(
         ["llvm-nm", "-gj", "--defined-only", args.baseline], text=True).splitlines())
