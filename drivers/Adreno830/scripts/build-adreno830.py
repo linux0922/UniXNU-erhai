@@ -174,7 +174,8 @@ def audit(obj):
 
 def symbols(paths):
     """{name: 'weak'|'strong'} defined and {name} undefined over objects or archives, from nm -m."""
-    output = subprocess.run(['xcrun', 'nm', '-m', *map(str, paths)], check=True, capture_output=True, text=True).stdout
+    nm = ['llvm-nm', '-m'] if shutil.which('llvm-nm') else ['xcrun', 'nm', '-m']
+    output = subprocess.run([*nm, *map(str, paths)], check=True, capture_output=True, text=True).stdout
     defined, undefined = {}, set()
     for line in output.splitlines():
         match = re.search(r'\(undefined\) (?:weak )?external (?:\[[^\]]*\] )*(\S+)', line)

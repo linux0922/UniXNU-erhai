@@ -88,6 +88,20 @@ control). Two findings worth keeping:
 Wi-Fi state, unchanged in principle: nine rails readable over SPMI, `smpd4`/`smpf5` disabled, VRM readback
 timeout, SN4 vote ownership unresolved, no PMIC/NoC writes, link training never started.
 
+### Rebuild with the 12-01 sources: blocked at link
+
+A build from the synced sources stops at the final link with two undefined symbols:
+
+```
+_erhai_button_stats      referenced by libErhaiPresentDisplay.late.a(NativeLegacyDisplay.late.o)
+_erhai_spmi_wifi_rails   referenced by libErhaiS9Metal639.a(Adreno830Start.o)
+```
+
+Both are defined in `scripts/dev/ErhaiButtons.inc`, which is compiled into the USB/mux object, not into the display
+archive or the A830 archive. This lane reuses the base image's prebuilt mux object, and that object predates the
+12-01 button/SPMI work — so the repository can currently rebuild the 11-30 feature set, not the 12-01 one. Adding
+`build-usb-kernel-objects.py` (in `baseline/scripts/`) to the pipeline is the next step; nothing here needs a device.
+
 ## What a reviewer should check first
 
 1. Does the display path still produce `NGP x/x/0` with `CPY n=1`? If `CPY` climbs, the CPU is copying frames.
