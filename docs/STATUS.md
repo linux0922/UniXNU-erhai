@@ -19,7 +19,7 @@ listed as pending even when the code is written.
 | Backlight | ✅ | boots **lit** on the current baseline and the slider changes real brightness (2026-12-01, `wifi-spmi-blguard`); the 400 floor was removed; lock-screen off and wake recovery still untested |
 | GPU acceptance | 🟡 | no sustained frame-rate, interaction-time copy or fence-timeout numbers yet; intermittent stuck-at-logo is still unexplained (`retired=4~5`, `HID=0`, `timeout≈submit`) |
 | CPU topology / DVFS | ❌ | 8 cores run, but asymmetric (2+6) scheduling, frequency scaling and thermal behaviour are not implemented or measured |
-| Wi-Fi | ❌ | SPMI now samples all nine rails (`SPMI S=1`), `smpd4`/`smpf5` enable bits read zero, the VRM readback times out and SN4 ownership is unconfirmed. PCIe0 still reports `PD=0`, `CLKOFF=5ff`; a board-check image stuck at the logo and the readback thread never ran (S9 stop leaves `g830.running` false) |
+| Wi-Fi | ❌ | nine rails sample over SPMI (`SPMI=1ff/1f9`), `smpd4`/`smpf5` are still disabled, PCIe0 reports `PD=0`. SN4 readback now works — `SN4=2/0/20004001 TCS=0/9/1/10101` (error 0, TCS Done) — after fixing the RPMh poll that waited for an IRQ flag past command completion. A candidate adding minimal votes for the two missing rails is built (`erhai-wifi-rails=1`) but not yet documented or booted |
 | Audio, battery gauge, Bluetooth, USB host | ❌ | no device evidence in this repository yet |
 
 ## Baseline image
@@ -101,6 +101,18 @@ Both are defined in `scripts/dev/ErhaiButtons.inc`, which is compiled into the U
 archive or the A830 archive. This lane reuses the base image's prebuilt mux object, and that object predates the
 12-01 button/SPMI work — so the repository can currently rebuild the 11-30 feature set, not the 12-01 one. Adding
 `build-usb-kernel-objects.py` (in `baseline/scripts/`) to the pipeline is the next step; nothing here needs a device.
+
+### Later on 12-01
+
+- SN4 readback is no longer a timeout. The poll waited for the slot IRQ flag even after the command had completed and
+  the TCS was idle, so a finished read was reported as `-110` and the slot was never released. `Sm8750Rpmh.c` now
+  accepts idle + issued/completed, reads the response, clears the slot and restores the IRQ bit. On hardware:
+  `SN4=2/0/20004001 TCS=0/9/1/10101`, i.e. response read, TCS Done, no error.
+- `0x20004001` decodes as valid/X/Y set, commit clear. That is command shape, **not** proof of who owns the vote —
+  it must not be written back as a restore value.
+- The newest image (`…-ngp-wifi-rails.img`, built 15:32, `erhai-wifi-rails=1`) adds the minimal power vote for the two
+  disabled rails. It is newer than this handoff's last entry and has not been booted or recorded yet, so treat it as
+  in flight rather than a result.
 
 ## What a reviewer should check first
 

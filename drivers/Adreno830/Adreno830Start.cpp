@@ -164,6 +164,11 @@ Adreno830Device g830;
 /* The cmd-db snapshot: 128 KiB, static storage (never a stack object: XNU kernel stacks are 16 KiB, ARCHITECTURE 4.1.1). */
 Sm8750CmdDb cmdDbSnapshot;
 uint32_t erhaiWifiVrmStatus;
+/* 0 not attempted, 1 nothing to send, 2 voted and resampled, high bit set with the error in the low byte. */
+__attribute__((used)) uint32_t erhaiWifiRailVote;
+/* PCIe0/Wi-Fi cold start: 0 not run, 1 the link and endpoint came up, 2 a stage failed (see the stage word), 3 no mapping.
+ * The stage word is ErhaiWifi::Stage, so a failure names the step that stopped. */
+__attribute__((used)) uint32_t erhaiWifiColdStatus, erhaiWifiColdStage, erhaiWifiColdId;
 #ifndef ADRENO830_HOST_TEST
 uint64_t erhaiWifiVrmReadback;
 uint64_t erhaiWifiBoardStatus;
@@ -2354,11 +2359,101 @@ void readErhaiWifiSupplies(bool useSpmi)
     if (boot_progress_stage) boot_progress_stage(rc ? "Wi-Fi: supply sample stopped" : "Wi-Fi: supply sample complete");
 }
 
+/* What the board left off, put on. The plan is the inline one the host tests cover; this only turns it into RPMh commands, one ACTIVE
+ * transaction under the DRV-2 lock, and then samples the rails again so the SPMI row shows the result instead of the input. */
+static void resampleErhaiWifiSpmi(void)
+{
+    if (!erhai_spmi_wifi_rails) return;
+    const int result = erhai_spmi_wifi_rails(erhaiWifiSpmiRails, ErhaiWifiPower::SupplyCount);
+    if (result < 0) {
+        __atomic_store_n(&erhaiWifiSpmiStatus, (3u << 24) | uint32_t(uint8_t(result)), __ATOMIC_RELEASE);
+        return;
+    }
+    uint32_t enabled = 0;
+    for (unsigned i = 0; i < ErhaiWifiPower::SupplyCount; ++i) {
+        if (!(uint32_t(result) & (1u << i))) continue;
+        erhaiWifiVrmMillivolts[i] = uint16_t(erhaiWifiSpmiRails[i] & 0xffffu);
+        if ((erhaiWifiSpmiRails[i] >> 24) & 1u) enabled |= 1u << i;
+    }
+    __atomic_store_n(&erhaiWifiSpmiStatus, (2u << 24) | (enabled << 9) | uint32_t(result), __ATOMIC_RELEASE);
+}
+
+static void voteErhaiWifiRails(void)
+{
+    unsigned wanted = 0;
+    if (!PE_parse_boot_argn("erhai-wifi-rails", &wanted, sizeof wanted) || wanted != 1) return;
+    if ((__atomic_load_n(&erhaiWifiSpmiStatus, __ATOMIC_ACQUIRE) >> 24) != 2) {
+        __atomic_store_n(&erhaiWifiRailVote, 3u, __ATOMIC_RELEASE);   /* no sample to plan from */
+        return;
+    }
+    const auto plan = ErhaiWifiPower::resolve(&cmdDbSnapshot);
+    const auto votes = ErhaiWifiPower::planEnables(plan, erhaiWifiSpmiRails);
+    if (!votes.count) {
+        __atomic_store_n(&erhaiWifiRailVote, 1u, __ATOMIC_RELEASE);
+        return;
+    }
+    Sm8750RpmhCmd cmds[ErhaiWifiPower::SupplyCount * 3] = {};
+    for (unsigned i = 0; i < votes.count; ++i) {
+        cmds[i].addr = votes.cmd[i].addr + votes.cmd[i].reg;
+        cmds[i].data = votes.cmd[i].value;
+    }
+    Sm8750RpmhResult result{};
+    const int rc = Sm8750RpmhWriteActive(&g830.drv2_io, cmds, votes.count, (1u << votes.count) - 1u, &result);
+    __atomic_store_n(&erhaiWifiRailVote, rc ? (0x80000000u | uint32_t(uint8_t(rc))) : 2u, __ATOMIC_RELEASE);
+    if (!rc) resampleErhaiWifiSpmi();
+}
+
+/* The board glue the components expect: ten Device-nGnRE windows, a delay, and the interconnect hooks. The board's own macOS port
+ * trains this link without an SN4 vote, so the hooks report success and leave the vote alone until a stage fails on it. */
+static IOMemoryMap *erhaiWifiMaps[unsigned(ErhaiWifiMmio::Window::Count)];
+static ErhaiWifiMmio::MappedBus erhaiWifiMapped;
+
+static bool wifiMapWindows(void)
+{
+    for (unsigned i = 0; i < unsigned(ErhaiWifiMmio::Window::Count); ++i) {
+        if (erhaiWifiMaps[i]) continue;
+        const auto &range = ErhaiWifiMmio::ranges[i];
+        IOMemoryDescriptor *memory = IOMemoryDescriptor::withPhysicalAddress(range.address, range.bytes, kIODirectionOutIn);
+        if (!memory) return false;
+        erhaiWifiMaps[i] = memory->map(kIOMapAnywhere | kIOMapInhibitCache);
+        memory->release();
+        if (!erhaiWifiMaps[i] || !erhaiWifiMaps[i]->getVirtualAddress()) return false;
+        erhaiWifiMapped.base[i] = reinterpret_cast<volatile uint32_t *>(erhaiWifiMaps[i]->getVirtualAddress());
+    }
+    erhaiWifiMapped.delayUs = [](unsigned us) { IODelay(us); };
+    return true;
+}
+
+static bool wifiNocAcquire(void *, const Sm8750RpmhRequest &) { return true; }
+static bool wifiNocRelease(void *) { return true; }
+
+/* One cold start per boot, only when asked for: PERST#, clocks, controller, PHY, WLAN_EN, link training and the endpoint ID. */
+static void runErhaiWifiColdStart(void)
+{
+    unsigned wanted = 0;
+    if (!PE_parse_boot_argn("erhai-wifi-coldstart", &wanted, sizeof wanted) || wanted != 1) return;
+    static bool entered;
+    if (__atomic_exchange_n(&entered, true, __ATOMIC_ACQ_REL)) return;
+    if (boot_progress_stage) boot_progress_stage("Wi-Fi: cold start entered");
+    if (!wifiMapWindows()) { __atomic_store_n(&erhaiWifiColdStatus, 3u, __ATOMIC_RELEASE); return; }
+    ErhaiWifiMmio::Board board{};
+    board.bus = ErhaiWifiMmio::bindMappedBus(erhaiWifiMapped);
+    board.noc = {nullptr, wifiNocAcquire, wifiNocRelease};
+    ErhaiWifi::Io io = ErhaiWifiMmio::bind(board, &cmdDbSnapshot, &g830.drv2_io);
+    ErhaiWifi::State state{};
+    const bool ok = ErhaiWifi::start(io, state);
+    __atomic_store_n(&erhaiWifiColdStage, uint32_t(state.stage), __ATOMIC_RELEASE);
+    __atomic_store_n(&erhaiWifiColdId, state.pcie.endpointId, __ATOMIC_RELEASE);
+    __atomic_store_n(&erhaiWifiColdStatus, ok ? 1u : 2u, __ATOMIC_RELEASE);
+    if (boot_progress_stage) boot_progress_stage(ok ? "Wi-Fi: link and endpoint up" : "Wi-Fi: cold start stopped");
+}
+
 void readErhaiWifiVrm(void *boardCheck)
 {
     if (boot_progress_stage) boot_progress_stage("Wi-Fi: power reader entered");
     // Board mode already has an observer that works on-device. Leave DRV2 free for the single SN4 read.
     readErhaiWifiSupplies(boardCheck != nullptr);
+    voteErhaiWifiRails();
     if (!boardCheck) return;
 
     uint32_t mapped = 0;
@@ -2389,7 +2484,7 @@ void readErhaiWifiVrm(void *boardCheck)
     __atomic_store_n(&erhaiWifiBoardStatus, (2ull << 56) | (uint64_t(uint8_t(nocRc)) << 48) |
                      (uint64_t(mapped) << 32) | raw, __ATOMIC_RELEASE);
     if (boot_progress_stage) boot_progress_stage(nocRc ? "Wi-Fi: board read stopped" : "Wi-Fi: board read complete");
-
+    runErhaiWifiColdStart();
 }
 #endif
 
@@ -2502,6 +2597,18 @@ extern "C" uint64_t erhai_wifi_sn4_tcs(void)
 {
     return __atomic_load_n(&erhaiWifiSn4Tcs, __ATOMIC_ACQUIRE);
 }
+extern "C" uint32_t erhai_wifi_cold_status(uint32_t *stage, uint32_t *id)
+{
+    if (stage) *stage = __atomic_load_n(&erhaiWifiColdStage, __ATOMIC_ACQUIRE);
+    if (id) *id = __atomic_load_n(&erhaiWifiColdId, __ATOMIC_ACQUIRE);
+    return __atomic_load_n(&erhaiWifiColdStatus, __ATOMIC_ACQUIRE);
+}
+
+extern "C" uint32_t erhai_wifi_rail_vote(void)
+{
+    return __atomic_load_n(&erhaiWifiRailVote, __ATOMIC_ACQUIRE);
+}
+
 extern "C" uint32_t erhai_wifi_spmi_status(void)
 {
     return __atomic_load_n(&erhaiWifiSpmiStatus, __ATOMIC_ACQUIRE);

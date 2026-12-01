@@ -61,5 +61,45 @@ static inline Preflight resolve(const Sm8750CmdDb *db) {
     return plan;
 }
 
+
+// A VRM resource holds the set point in mV at +0, the enable at +4 and the mode at +8; 7 is the normal power mode. The same layout the
+// board's own macOS port votes with (PianoWcnRails.h), so a rail enabled there is described the same way here.
+enum : uint8_t { VrmVoltage = 0, VrmEnable = 4, VrmMode = 8 };
+constexpr uint32_t VrmModeNormal = 7;
+
+struct Vote {
+    uint32_t addr;
+    uint8_t reg;
+    uint32_t value;
+};
+
+struct VotePlan {
+    Vote cmd[SupplyCount * 3];
+    unsigned count;
+    uint32_t off;       /* rails that read disabled */
+    uint32_t touched;   /* rails this plan sends at least one command for */
+};
+
+// What to send so the rails the OS needs are on. Only a rail whose enable bit reads 0 is touched: an enabled rail keeps whatever the
+// boot chain left it at, and a voltage below the board minimum is raised to that minimum, never lowered. `sample[i]` packs mV in [15:0]
+// and the enable bit in [24], the SPMI observer's layout. A rail missing from `ready`, or not sampled at all, gets no command.
+inline VotePlan planEnables(const Preflight &plan, const uint32_t *sample)
+{
+    VotePlan out{};
+    if (!sample) return out;
+    for (unsigned i = 0; i < SupplyCount; ++i) {
+        const uint32_t bit = 1u << i;
+        if (!(plan.ready & bit)) continue;
+        const uint32_t millivolts = sample[i] & 0xffffu;
+        if ((sample[i] >> 24) & 1u) continue;          /* already enabled: leave it as the boot chain set it */
+        out.off |= bit;
+        if (out.count + 3 > sizeof out.cmd / sizeof *out.cmd) break;
+        if (millivolts < rails[i].minimumMv) out.cmd[out.count++] = {plan.addr[i], VrmVoltage, rails[i].minimumMv};
+        out.cmd[out.count++] = {plan.addr[i], VrmMode, VrmModeNormal};
+        out.cmd[out.count++] = {plan.addr[i], VrmEnable, 1};
+        out.touched |= bit;
+    }
+    return out;
+}
 } // namespace ErhaiWifiPower
 #endif

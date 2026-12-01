@@ -69,6 +69,8 @@ extern "C" uint64_t erhai_wifi_sn4_tcs(void) __attribute__((weak_import));
 extern "C" uint32_t erhai_wifi_gpu_checkpoint(void) __attribute__((weak_import));
 extern "C" uint32_t erhai_wifi_spmi_status(void) __attribute__((weak_import));
 extern "C" uint32_t erhai_wifi_spmi_sample(unsigned) __attribute__((weak_import));
+extern "C" uint32_t erhai_wifi_rail_vote(void) __attribute__((weak_import));
+extern "C" uint32_t erhai_wifi_cold_status(uint32_t *, uint32_t *) __attribute__((weak_import));
 #include "ErhaiWifi.inc"
 static uint32_t backlightTraceCounts[4];
 static uint32_t backlightTraceOther[2];
@@ -184,6 +186,14 @@ static void drawErhaiTrace(IOMemoryMap *mapping, bool wifi) {
             } else
                 snprintf(line + used, sizeof line - used, " RC=%08x L=%08x", wifiSnapshot.rcId, wifiSnapshot.link);
         }
+        if (erhai_wifi_cold_status) {
+            uint32_t coldStage = 0, coldId = 0;
+            const uint32_t cold = erhai_wifi_cold_status(&coldStage, &coldId);
+            if (cold) {
+                const size_t used = strlen(line);
+                snprintf(line + used, sizeof line - used, " CS=%u/%u/%x", cold, coldStage, coldId);
+            }
+        }
         drawLine(line, top + rowHeight);
     }
     const uint32_t spmi = wifi && erhai_wifi_spmi_status ? erhai_wifi_spmi_status() : 0;
@@ -200,6 +210,14 @@ static void drawErhaiTrace(IOMemoryMap *mapping, bool wifi) {
             snprintf(line, sizeof line, "SPMI=%03x/%03x mV %u/%u/%u/%u/%u/%u/%u/%u/%u M=%s",
                      spmi & 0x1ff, (spmi >> 9) & 0x1ff,
                      mv[0], mv[1], mv[2], mv[3], mv[4], mv[5], mv[6], mv[7], mv[8], mode);
+            // Only shown once the vote path ran: 1 nothing to send, 2 voted and resampled, high bit + a code when it failed.
+            if (wifi && erhai_wifi_rail_vote) {
+                const uint32_t vote = erhai_wifi_rail_vote();
+                if (vote) {
+                    const size_t used = strlen(line);
+                    snprintf(line + used, sizeof line - used, " V=%x", vote);
+                }
+            }
         } else {
             snprintf(line, sizeof line, "SPMI S=%u RC=%d", stage, int(int8_t(spmi)));
         }
