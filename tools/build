@@ -1,0 +1,117 @@
+#!/usr/bin/env python3
+"""One entry point for building this board, in the spirit of the macOS port's tools/build.
+
+    tools/build doctor            what this host can and cannot do
+    tools/build inputs            fetch the pinned third-party trees
+    tools/build tree              prepare the UniXNU source tree
+    tools/build image --base IMG  build the kernel and swap it into IMG
+    tools/build all --base IMG    inputs + tree + image
+
+Only stages that are actually reproducible are implemented. The rest say what they
+need instead of pretending, because a half-true build script wastes more time than none.
+"""
+import argparse
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+PY = sys.executable
+
+
+def run(command, **kwargs):
+    print("+", " ".join(str(item) for item in command), flush=True)
+    return subprocess.run([str(item) for item in command], cwd=REPO, **kwargs).returncode
+
+
+def stage_doctor(args):
+    rows = []
+    rows.append(("python >= 3.10", sys.version_info >= (3, 10), sys.version.split()[0]))
+    for tool in ("git", "clang", "llvm-ar", "llvm-objcopy"):
+        found = shutil.which(tool)
+        rows.append((tool, bool(found), found or "not on PATH"))
+    rows.append(("llvm-nm", bool(shutil.which("llvm-nm")), shutil.which("llvm-nm") or "not on PATH"))
+    rows.append(("fastboot", bool(shutil.which("fastboot")), shutil.which("fastboot") or "needed only to boot"))
+    inputs = REPO / "work/inputs"
+    rows.append(("pinned inputs", (inputs / "baseline/scripts/link-usb-source-kernel.py").exists(),
+                 "tools/build inputs" if not inputs.exists() else str(inputs)))
+    rows.append(("prepared tree", (Path.home() / "unixnu-pinned/out/erhai/tree/scripts").exists(),
+                 "tools/build tree"))
+    rows.append(("base image", bool(args.base and Path(args.base).exists()),
+                 str(args.base) if args.base else "--base <image with addon+trust>"))
+    rows.append(("display archive", bool(args.display_archive and Path(args.display_archive).exists()),
+                 str(args.display_archive) if args.display_archive else "--display-archive <a>"))
+    rows.append(("A830 archive", bool(args.a830_home and (Path(args.a830_home) / "libErhaiS9Metal639.a").exists()),
+                 str(args.a830_home) if args.a830_home else "--a830-home <dir>"))
+
+    width = max(len(name) for name, _, _ in rows)
+    for name, ok, detail in rows:
+        print(f"  {'ok  ' if ok else 'MISS'} {name:<{width}}  {detail}")
+    print("\nNot reproducible from this repository yet: the A830 archive, the display archive and the base image")
+    print("container. Everything they contain is source here, but building them needs inputs and steps the")
+    print("maintainer's workspace still supplies. See docs/BUILD.md.")
+    return 0
+
+
+def stage_inputs(args):
+    return run([PY, "scripts/fetch-inputs.py", "--work", args.work])
+
+
+def stage_tree(args):
+    return run([str(REPO / "unixnu"), "--prepare"])
+
+
+def stage_image(args):
+    if not args.base:
+        print("--base is required: an image that already carries the GPU addon and its trust bundle", file=sys.stderr)
+        return 2
+    command = [PY, "scripts/build-image.py", "--base", args.base, "--out", args.out,
+               "--tree", args.tree or str(Path.home() / "unixnu-pinned/out/erhai/tree"),
+               "--a830-home", args.a830_home or str(Path.home() / "erhai-a830-s0"),
+               "--baseline", str(Path(args.work) / "baseline"),
+               "--reference", str(Path(args.work) / "reference"),
+               "--display-archive", args.display_archive or "",
+               "--reader", args.reader or ""]
+    if not args.display_archive or not args.reader:
+        print("--display-archive and --reader are required (see docs/BUILD.md)", file=sys.stderr)
+        return 2
+    return run(command)
+
+
+def stage_all(args):
+    code = stage_inputs(args)
+    if code:
+        return code
+    code = stage_tree(args)
+    if code:
+        return code
+    return stage_image(args)
+
+
+STAGES = {
+    "doctor": stage_doctor,
+    "inputs": stage_inputs,
+    "tree": stage_tree,
+    "image": stage_image,
+    "all": stage_all,
+}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("stage", choices=sorted(STAGES))
+    parser.add_argument("--base", help="base image carrying the GPU addon and trust bundle")
+    parser.add_argument("--out", default="out/erhai.img")
+    parser.add_argument("--work", default="work/inputs")
+    parser.add_argument("--tree", help="prepared UniXNU tree (default: ~/unixnu-pinned/out/erhai/tree)")
+    parser.add_argument("--a830-home", help="directory with libErhaiS9Metal639.a, inputs/ and driver/")
+    parser.add_argument("--display-archive", help="libErhaiPresentDisplay.late.a built from these sources")
+    parser.add_argument("--reader", help="GpuAddonReader.o")
+    args = parser.parse_args()
+    return STAGES[args.stage](args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

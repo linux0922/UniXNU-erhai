@@ -3,6 +3,20 @@
 Target: OnePlus Pad 2 Pro **OPD2413** (`erhai`, SM8750 + Adreno 830), iPadOS **17.7.11 / 21H461**, booted with
 `fastboot boot` from RAM. Nothing here writes a partition.
 
+## Quick start
+
+```bash
+tools/build doctor        # lists what is missing, does not guess
+tools/build inputs        # pinned third-party trees (baseline + A830 reference)
+tools/build tree          # ./unixnu --prepare
+tools/build image --base <image with addon+trust> --display-archive <a> --reader <obj> --out out/erhai.img
+fastboot boot out/erhai.img
+```
+
+Three inputs are still not produced by this repository: the base image container (UEFI + DTB + ADT + Data + GPU
+addon + trust), `libErhaiS9Metal639.a`, and `libErhaiPresentDisplay.late.a`. `doctor` reports them as missing rather
+than failing later inside the link. Closing that gap is the remaining integration work.
+
 There are two lanes. Pick by what you have, not by what is convenient.
 
 | Lane | Needs | Produces | Status (2026-11-30) |
