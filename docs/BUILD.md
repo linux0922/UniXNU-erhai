@@ -13,6 +13,17 @@ tools/build image --base <image with addon+trust> --display-archive <a> --reader
 fastboot boot out/erhai.img
 ```
 
+Check the archive you are about to link before blaming the code:
+
+```bash
+tools/check-a830 --archive ~/erhai-a830-s0/libErhaiS9Metal639.a
+```
+
+It compares the archive with `baseline/a830-archive.json` — the manifest that snapshot was built from — and prints
+which sources have drifted. Nine of the 50 sources are `kits/` files (`AdrenoPM4`, `ArmSmmu4K*`) that live in the
+UniXNU tree, not here; the rest are in `drivers/Adreno830/`. Rebuilding the archive from source needs those kits plus
+the compile record, which the manifest does not carry.
+
 Three inputs are still not produced by this repository: the base image container (UEFI + DTB + ADT + Data + GPU
 addon + trust), `libErhaiS9Metal639.a`, and `libErhaiPresentDisplay.late.a`. `doctor` reports them as missing rather
 than failing later inside the link. Closing that gap is the remaining integration work.

@@ -340,8 +340,9 @@ def main():
 
     archive = out / 'libAdreno830.a'
     archive.unlink(missing_ok=True)   # a member of a source dropped from the lists must not survive (-force_load links all)
-    subprocess.run(['xcrun', 'ar', 'rcs', str(archive), *map(str, objects)], check=True)
-    members = [m for m in subprocess.run(['xcrun', 'ar', 't', str(archive)], check=True, capture_output=True,
+    ar = ['llvm-ar'] if shutil.which('llvm-ar') else ['xcrun', 'ar']
+    subprocess.run([*ar, 'rcs', str(archive), *map(str, objects)], check=True)
+    members = [m for m in subprocess.run([*ar, 't', str(archive)], check=True, capture_output=True,
                                          text=True).stdout.splitlines() if m and not m.startswith('__.SYMDEF')]
     if sorted(members) != sorted(obj.name for obj in objects) or len(set(members)) != len(members):
         fail(f'archive members {sorted(members)} differ from the source lists')

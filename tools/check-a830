@@ -1,0 +1,81 @@
+#!/usr/bin/env python3
+"""Check an A830 archive against the snapshot manifest in baseline/a830-archive.json.
+
+The archive the kernel links against is built outside this repository. That makes one
+failure mode very easy to hit and hard to see: the archive no longer matches the
+sources it claims to come from, so the linked kernel mixes two revisions. This prints
+that drift instead of letting it surface as a boot mystery.
+
+    tools/check-a830 --archive ~/erhai-a830-s0/libErhaiS9Metal639.a
+
+Exit status 0 when the archive matches its own recorded hash *and* every source it
+listed still has the same content; 1 otherwise. Platform and kit sources that live in
+the UniXNU tree are reported separately, because this repository does not carry them.
+"""
+import argparse
+import hashlib
+import json
+import sys
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+MANIFEST = REPO / "baseline" / "a830-archive.json"
+DRIVER = REPO / "drivers" / "Adreno830"
+KIT_NAMES = ("AdrenoPM4", "ArmSmmu4K")
+
+
+def sha256(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--archive", type=Path, help="libErhaiS9Metal639.a you are about to link")
+    parser.add_argument("--source", type=Path, default=DRIVER)
+    args = parser.parse_args()
+
+    manifest = json.loads(MANIFEST.read_text())
+    print(f"manifest: {len(manifest['objects'])} objects, {len(manifest['sources'])} sources, "
+          f"archive {manifest['archive_sha256'][:16]}…")
+
+    drifted, absent, kit, ok = [], [], [], 0
+    for name, expected in sorted(manifest["sources"].items()):
+        matches = list(args.source.rglob(name))
+        if not matches:
+            (kit if any(name.startswith(prefix) for prefix in KIT_NAMES) else absent).append(name)
+            continue
+        if sha256(matches[0]) == expected:
+            ok += 1
+        else:
+            drifted.append(name)
+
+    print(f"sources: {ok} unchanged, {len(drifted)} drifted, {len(absent)} not in drivers/, {len(kit)} in the tree's kits/")
+    for name in drifted:
+        print(f"  changed  {name}")
+    for name in absent:
+        print(f"  missing  {name}")
+    for name in kit:
+        print(f"  kit      {name}  (from <tree>/kits, not this repository)")
+
+    status = 0
+    if args.archive:
+        if not args.archive.exists():
+            print(f"archive: MISSING {args.archive}")
+            return 1
+        actual = sha256(args.archive)
+        if actual == manifest["archive_sha256"]:
+            print(f"archive: matches the manifest ({actual[:16]}…)")
+        else:
+            print(f"archive: differs from the manifest\n  expected {manifest['archive_sha256']}\n  actual   {actual}")
+            status = 1
+
+    if drifted:
+        print("\nThe kernel build recompiles Adreno830Start, NativeAdrenoPublish, A830SelfTest and Sm8750Rpmh and")
+        print("overwrites those members, so limited drift there is expected. Anything else drifting means the archive")
+        print("is from a different source revision than this checkout.")
+        status = 1
+    return status
+
+
+if __name__ == "__main__":
+    sys.exit(main())
