@@ -908,6 +908,22 @@ static void test_vrm_read(unsigned major)
     free(m);
 }
 
+static void test_bcm_read(void)
+{
+    Rsc *m = rsc_new(3, 16);
+    Sm8750RpmhIo io = rsc_io(m);
+    Sm8750RpmhResult r;
+    uint32_t data = 0;
+    CHECK(Sm8750RpmhReadBcm(&io, 0x40020, &data, &r) == Sm8750RpmhArgument);
+    CHECK(Sm8750RpmhReadBcm(&io, 0x50022, &data, &r) == Sm8750RpmhArgument);
+    CHECK(!m->writes && !data);
+    m->response = 0x12345678;
+    CHECK(Sm8750RpmhReadBcm(&io, 0x50020, &data, &r) == Sm8750RpmhOk);
+    CHECK(data == m->response && m->nsent == 1 && m->sent[0].msgid[0] == 0x108);
+    CHECK(m->sent[0].addr[0] == 0x50020 && Sm8750RpmhDrv2Owner() == 0);
+    free(m);
+}
+
 static void test_tcs_busy(void)
 {
     Rsc *m = rsc_new(3, 16);
@@ -1399,6 +1415,7 @@ int main(void)
     test_tcs_sequence(3);
     test_vrm_read(2);
     test_vrm_read(3);
+    test_bcm_read();
     test_tcs_busy();
     test_tcs_refusals();
     test_tcs_lost_write();

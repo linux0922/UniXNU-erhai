@@ -584,6 +584,14 @@ int Sm8750RpmhReadVrm(const Sm8750RpmhIo *drv2, uint32_t addr, uint32_t *data, S
     return active_request(drv2, &cmd, 1, 1, data, result);
 }
 
+int Sm8750RpmhReadBcm(const Sm8750RpmhIo *drv2, uint32_t addr, uint32_t *data, Sm8750RpmhResult *result)
+{
+    if (!data || (addr >> 16) != Sm8750CmdDbSlaveBcm || (addr & 3))
+        return Sm8750RpmhArgument;
+    const Sm8750RpmhCmd cmd = {addr, 0};
+    return active_request(drv2, &cmd, 1, 1, data, result);
+}
+
 int Sm8750RpmhSend(const Sm8750RpmhIo *drv2, const Sm8750RpmhRequest *request, Sm8750RpmhResult *result)
 {
     if (!request)

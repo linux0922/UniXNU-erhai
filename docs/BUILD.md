@@ -90,6 +90,10 @@ python3 tools/verify_image.py <base.img> out/xxx.img
 sha256sum out/xxx.img
 ```
 
+The display archive must be built from **the same sources** as the kernel. Mixing a new kernel with an older
+`libErhaiPresentDisplay.late.a` produces images that boot but show nothing new (or boot dark) — the archive carries
+the display, presenter and backlight code. As of 2026-12-01 that archive is still produced outside this repository.
+
 `--auto-s9 --s9-readback` alone is the **diagnostic** profile: it runs the S9 self-test but never installs the GPU
 addon, so `backboardd` has no Metal device (`GPU submit=0 open=0`) while display, touch and backlight still work.
 Add `--gpu-addon-reader` + `--gpu-addon-install` + `--early-touch` + `--s9-register-before-launchd` for the desktop

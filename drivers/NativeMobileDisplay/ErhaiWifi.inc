@@ -2,11 +2,13 @@
 // OPD2413 WCN7860 stage 1: record PCIe0 state left by firmware.
 namespace {
 constexpr uint64_t wifiGcc = 0x00100000, wifiTlmm = 0x0f100000, wifiDbi = 0x40000000;
+constexpr uint64_t wifiTcsrClockRef = 0x0f204008;
 constexpr unsigned wifiWlanEnable = 16, wifiPerst = 102, wifiWake = 104;
-// GCC halt registers for the DT's eight PCIe0 clocks, plus the PHY pipe.
+// GCC halt registers for the controller's eight clocks, PHY PIPE and PHY rate-change clock.
 constexpr uint32_t wifiClockBranches[] = {
-    0x6b020, 0x6b030, 0x6b040, 0x6b044, 0x6b054, 0x6b01c, 0x1007c, 0x10068, 0x10058,
+    0x6b020, 0x6b030, 0x6b040, 0x6b044, 0x6b054, 0x6b01c, 0x1007c, 0x10068, 0x10058, 0x6b064,
 };
+constexpr uint32_t wifiClockRefOff = 1u << (sizeof wifiClockBranches / sizeof *wifiClockBranches);
 constexpr uint32_t wifiPcieGdsc = 0x6b004, wifiPhyGdsc = 0x6c000;
 constexpr uint32_t wifiPcieReset = 0x6b000, wifiPhyReset = 0x6c01c;
 constexpr uint32_t wifiPowerUpComplete = 1u << 16, wifiClockOff = 1u << 31;
@@ -54,6 +56,14 @@ static void snapshotErhaiWifi() {
         if (gcc[wifiClockBranches[i] / 4] & wifiClockOff) wifiSnapshot.clocksOff |= 1u << i;
     wifiSnapshot.reset = (gcc[wifiPcieReset / 4] & 1u) | ((gcc[wifiPhyReset / 4] & 1u) << 1);
     mapping->release();
+    if (auto *ref = mapWifiRegisters(wifiTcsrClockRef, sizeof(uint32_t))) {
+        const auto *reg = reinterpret_cast<const volatile uint32_t *>(ref->getVirtualAddress());
+        const uint32_t value = *reg;
+        if (value == UINT32_MAX || !(value & 1u)) wifiSnapshot.clocksOff |= wifiClockRefOff;
+        ref->release();
+    } else {
+        wifiSnapshot.clocksOff |= wifiClockRefOff;
+    }
     wifiSnapshot.pins = wifiPinState(wifiWlanEnable) << 8 | wifiPinState(wifiPerst) << 4 | wifiPinState(wifiWake);
     wifiSnapshot.stage = 1;
     if (!wifiCanReadRoot(wifiSnapshot.power, wifiSnapshot.clocksOff, wifiSnapshot.reset)) return;

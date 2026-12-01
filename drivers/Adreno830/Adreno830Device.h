@@ -95,6 +95,7 @@ const Sm8750RpmhResources *adreno830_rpmh_resources(void);    /* S0 */
 const Sm8750SocInfo *adreno830_soc_info(void);                /* S0 */
 const Sm8750GpuLevelTable *adreno830_levels(void);            /* S0: the GMU level table (level = index + 1) */
 const Sm8750RpmhIo *adreno830_drv2_io(void);                  /* S1: apps RSC DRV-2 */
+bool adreno830_wifi_readback_ready(void);                     /* S1+: the Wi-Fi readback may start */
 Sm8750RpmhHost *adreno830_rpmh_host(void);                    /* S1: the host votes (one owner at a time) */
 const Sm8750GpuPowerIo *adreno830_power_io(void);             /* S1: GCC + GPU_CC for Sm8750GpuPowerOn/Off */
 Sm8750Scm *adreno830_scm(void);                               /* S2 */

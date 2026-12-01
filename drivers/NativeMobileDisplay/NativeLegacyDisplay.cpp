@@ -64,6 +64,11 @@ extern "C" volatile int32_t erhai_button_stats[4] __attribute__((weak_import));
 extern "C" uint32_t erhai_wifi_vrm_status(void) __attribute__((weak_import));
 extern "C" uint64_t erhai_wifi_vrm_readback(void) __attribute__((weak_import));
 extern "C" unsigned erhai_wifi_vrm_millivolts(unsigned) __attribute__((weak_import));
+extern "C" uint64_t erhai_wifi_board_status(void) __attribute__((weak_import));
+extern "C" uint64_t erhai_wifi_sn4_tcs(void) __attribute__((weak_import));
+extern "C" uint32_t erhai_wifi_gpu_checkpoint(void) __attribute__((weak_import));
+extern "C" uint32_t erhai_wifi_spmi_status(void) __attribute__((weak_import));
+extern "C" uint32_t erhai_wifi_spmi_sample(unsigned) __attribute__((weak_import));
 #include "ErhaiWifi.inc"
 static uint32_t backlightTraceCounts[4];
 static uint32_t backlightTraceOther[2];
@@ -102,7 +107,7 @@ static void drawErhaiTrace(IOMemoryMap *mapping, bool wifi) {
     char line[160] = {};
     const uint32_t vrm = wifi && erhai_wifi_vrm_status ? erhai_wifi_vrm_status() : 0;
     const uint64_t vrmRead = wifi && erhai_wifi_vrm_readback ? erhai_wifi_vrm_readback() : 0;
-    const int length = vrmRead ?
+    int length = vrmRead ?
         snprintf(line, sizeof line, "WIFI S=%d PD=%x CK=%x RS=%u GPIO=%03x VRM=%03x/%03x RD=%u/%03x/%03x/%03x/%d",
                  wifiSnapshot.stage, wifiSnapshot.power, wifiSnapshot.clocksOff, wifiSnapshot.reset,
                  wifiSnapshot.pins, vrm & 0x1ffu, (vrm >> 16) & 0x1ffu,
@@ -125,6 +130,14 @@ static void drawErhaiTrace(IOMemoryMap *mapping, bool wifi) {
              (unsigned)((identity >> 5) & 0x7fffff), name, (unsigned)(identity & 31),
              __atomic_load_n(&backlightTraceOther[0], __ATOMIC_RELAXED),
              __atomic_load_n(&backlightTraceOther[1], __ATOMIC_RELAXED));
+    const uint32_t gpu = wifi && erhai_wifi_gpu_checkpoint ? erhai_wifi_gpu_checkpoint() : 0;
+    if (wifi && length >= 0 && size_t(length) < sizeof line) {
+        const int used = gpu ?
+            snprintf(line + length, sizeof line - length, " GPU=%u/%u/%u",
+                     gpu & 0xff, (gpu >> 8) & 0xff, (gpu >> 16) & 0x7fff) :
+            snprintf(line + length, sizeof line - length, " GPU=WAIT");
+        if (used >= 0) length += used;
+    }
     if (&erhai_button_stats && length >= 0 && (size_t)length < sizeof line) {
         snprintf(line + length, sizeof line - length, " KEY=%d/%x/%d/%d",
                  __atomic_load_n(&erhai_button_stats[0], __ATOMIC_RELAXED),
@@ -152,10 +165,45 @@ static void drawErhaiTrace(IOMemoryMap *mapping, bool wifi) {
         unsigned voltage[9];
         for (unsigned i = 0; i < sizeof voltage / sizeof *voltage; ++i)
             voltage[i] = erhai_wifi_vrm_millivolts(i);
-        snprintf(line, sizeof line, "VRM mV %u/%u/%u/%u/%u/%u/%u/%u/%u RC=%08x L=%08x",
-                 voltage[0], voltage[1], voltage[2], voltage[3], voltage[4], voltage[5],
-                 voltage[6], voltage[7], voltage[8], wifiSnapshot.rcId, wifiSnapshot.link);
+        const uint64_t board = erhai_wifi_board_status ? erhai_wifi_board_status() : 0;
+        const int used = snprintf(line, sizeof line, "VRM mV %u/%u/%u/%u/%u/%u/%u/%u/%u",
+                                  voltage[0], voltage[1], voltage[2], voltage[3], voltage[4], voltage[5],
+                                  voltage[6], voltage[7], voltage[8]);
+        if (used >= 0 && size_t(used) < sizeof line) {
+            if (board) {
+                const uint64_t tcs = erhai_wifi_sn4_tcs ? erhai_wifi_sn4_tcs() : 0;
+                if (tcs >> 63)
+                    snprintf(line + used, sizeof line - used, " MAP=%03x SN4=%u/%d/%08x TCS=%x/%u/%x/%x",
+                             unsigned((board >> 32) & 0x3ff), unsigned(board >> 56),
+                             int(int8_t(board >> 48)), unsigned(board), unsigned((tcs >> 56) & 0xf),
+                             unsigned((tcs >> 48) & 0xff), unsigned((tcs >> 32) & 0xffff), unsigned(tcs));
+                else
+                    snprintf(line + used, sizeof line - used, " MAP=%03x SN4=%u/%d/%08x",
+                             unsigned((board >> 32) & 0x3ff), unsigned(board >> 56),
+                             int(int8_t(board >> 48)), unsigned(board));
+            } else
+                snprintf(line + used, sizeof line - used, " RC=%08x L=%08x", wifiSnapshot.rcId, wifiSnapshot.link);
+        }
         drawLine(line, top + rowHeight);
+    }
+    const uint32_t spmi = wifi && erhai_wifi_spmi_status ? erhai_wifi_spmi_status() : 0;
+    if (spmi && erhai_wifi_spmi_sample) {
+        const unsigned stage = spmi >> 24;
+        if (stage == 2) {
+            unsigned mv[9];
+            char mode[10] = {};
+            for (unsigned i = 0; i < 9; ++i) {
+                const uint32_t sample = erhai_wifi_spmi_sample(i);
+                mv[i] = sample & 0xffff;
+                mode[i] = ((spmi >> i) & 1u) ? "0123456789abcdef"[(sample >> 16) & 0xf] : '-';
+            }
+            snprintf(line, sizeof line, "SPMI=%03x/%03x mV %u/%u/%u/%u/%u/%u/%u/%u/%u M=%s",
+                     spmi & 0x1ff, (spmi >> 9) & 0x1ff,
+                     mv[0], mv[1], mv[2], mv[3], mv[4], mv[5], mv[6], mv[7], mv[8], mode);
+        } else {
+            snprintf(line, sizeof line, "SPMI S=%u RC=%d", stage, int(int8_t(spmi)));
+        }
+        drawLine(line, top + 2 * rowHeight);
     }
     __asm__ volatile("dsb sy" ::: "memory");
 }

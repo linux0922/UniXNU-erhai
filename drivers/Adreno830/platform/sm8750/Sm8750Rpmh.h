@@ -269,6 +269,9 @@ int Sm8750RpmhSend(const Sm8750RpmhIo *drv2, const Sm8750RpmhRequest *request, S
 /* Read the APPS DRV's VRM voltage (+0) or enable (+4) setting. Data changes only on success. */
 int Sm8750RpmhReadVrm(const Sm8750RpmhIo *drv2, uint32_t addr, uint32_t *data, Sm8750RpmhResult *result);
 
+/* Probe one BCM resource. The response is raw; no vote interpretation or write is implied. */
+int Sm8750RpmhReadBcm(const Sm8750RpmhIo *drv2, uint32_t addr, uint32_t *data, Sm8750RpmhResult *result);
+
 /* DRV-2 lock (ARCHITECTURE 4.3.4). One 32-bit word, `sm8750_rpmh_drv2_owner`, defined weak in
  * every user (this file and SOC kits/Sm8750Platform/Rpmh.h for the touch votes), so the kernel
  * link keeps a single copy: 0 = free, any other value = owner. Acquire swaps 0 for `owner`

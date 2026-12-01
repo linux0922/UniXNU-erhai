@@ -6,6 +6,7 @@
  * profile (A830Profile.h) is set in S0; what it changes here is listed in Adreno830Start.h. */
 #include "Adreno830Start.h"
 #include "ErhaiWifiPower.h"
+#include "ErhaiWifiMmio.h"
 #include "Adreno830Status.h"
 #include "A830Profile.h"
 #include "A830Regs.h"
@@ -57,6 +58,8 @@
 #include <mach/kmod.h>
 #include <machine/machine_routines.h>
 extern "C" boolean_t PE_parse_boot_argn(const char *, void *, int);
+extern "C" void boot_progress_stage(const char *) __attribute__((weak_import));
+extern "C" int erhai_spmi_wifi_rails(uint32_t *, unsigned) __attribute__((weak_import));
 #endif
 
 /* An A830Irq window the bring-up trace forwards to (A830Trace.h): the window as bound, and its id for the lines. */
@@ -163,6 +166,11 @@ Sm8750CmdDb cmdDbSnapshot;
 uint32_t erhaiWifiVrmStatus;
 #ifndef ADRENO830_HOST_TEST
 uint64_t erhaiWifiVrmReadback;
+uint64_t erhaiWifiBoardStatus;
+uint64_t erhaiWifiSn4Tcs;
+uint32_t erhaiWifiGpuCheckpoint;
+uint32_t erhaiWifiSpmiRails[ErhaiWifiPower::SupplyCount];
+uint32_t erhaiWifiSpmiStatus;
 uint16_t erhaiWifiVrmMillivolts[ErhaiWifiPower::SupplyCount];
 #endif
 
@@ -2300,32 +2308,88 @@ void rollbackStreams(uint8_t stage)
 }
 
 #ifndef ADRENO830_HOST_TEST
-void readErhaiWifiVrm(void *)
+void readErhaiWifiSupplies(bool useSpmi)
 {
     const auto plan = ErhaiWifiPower::resolve(&cmdDbSnapshot);
     uint32_t sampled = 0, enabled = 0, inRange = 0;
     int rc = Sm8750RpmhOk;
+    if (useSpmi) {
+        __atomic_store_n(&erhaiWifiSpmiStatus, 1u << 24, __ATOMIC_RELEASE);
+        const int result = erhai_spmi_wifi_rails ?
+            erhai_spmi_wifi_rails(erhaiWifiSpmiRails, ErhaiWifiPower::SupplyCount) : -19;
+        if (result < 0) rc = result;
+        else sampled = uint32_t(result);
+    }
     for (unsigned i = 0; i < ErhaiWifiPower::SupplyCount; ++i) {
         const uint32_t bit = 1u << i;
-        if (!(plan.ready & bit)) continue;
         uint32_t voltage = 0, enable = 0;
-        Sm8750RpmhResult result{};
-        rc = Sm8750RpmhReadVrm(&g830.drv2_io, plan.addr[i], &voltage, &result);
-        if (!rc) rc = Sm8750RpmhReadVrm(&g830.drv2_io, plan.addr[i] + 4, &enable, &result);
-        if (rc) break;
-        if (voltage == UINT32_MAX || enable == UINT32_MAX) {
-            rc = Sm8750RpmhIoError;
-            break;
+        if (useSpmi) {
+            if (!(sampled & bit)) continue;
+            voltage = erhaiWifiSpmiRails[i] & 0xffffu;
+            enable = (erhaiWifiSpmiRails[i] >> 24) & 1u;
+        } else {
+            if (!(plan.ready & bit)) continue;
+            Sm8750RpmhResult result{};
+            rc = Sm8750RpmhReadVrm(&g830.drv2_io, plan.addr[i], &voltage, &result);
+            if (!rc) rc = Sm8750RpmhReadVrm(&g830.drv2_io, plan.addr[i] + 4, &enable, &result);
+            if (rc) break;
+            if (voltage == UINT32_MAX || enable == UINT32_MAX) {
+                rc = Sm8750RpmhIoError;
+                break;
+            }
+            sampled |= bit;
+            voltage &= 0x1fffu;
         }
-        sampled |= bit;
         if (enable & 1u) enabled |= bit;
-        const uint32_t millivolts = voltage & 0x1fffu;
-        erhaiWifiVrmMillivolts[i] = uint16_t(millivolts);
+        erhaiWifiVrmMillivolts[i] = uint16_t(voltage);
         const auto &rail = ErhaiWifiPower::rails[i];
-        if (millivolts >= rail.minimumMv && millivolts <= rail.maximumMv) inRange |= bit;
+        if (voltage >= rail.minimumMv && voltage <= rail.maximumMv) inRange |= bit;
+    }
+    if (useSpmi) {
+        const uint32_t summary = rc ? (3u << 24) | uint8_t(rc) : (2u << 24) | (enabled << 9) | sampled;
+        __atomic_store_n(&erhaiWifiSpmiStatus, summary, __ATOMIC_RELEASE);
     }
     __atomic_store_n(&erhaiWifiVrmReadback, (2ull << 40) | (uint64_t(uint8_t(rc)) << 27) |
                      (uint64_t(inRange) << 18) | (uint64_t(enabled) << 9) | sampled, __ATOMIC_RELEASE);
+    if (boot_progress_stage) boot_progress_stage(rc ? "Wi-Fi: supply sample stopped" : "Wi-Fi: supply sample complete");
+}
+
+void readErhaiWifiVrm(void *boardCheck)
+{
+    if (boot_progress_stage) boot_progress_stage("Wi-Fi: power reader entered");
+    // Board mode already has an observer that works on-device. Leave DRV2 free for the single SN4 read.
+    readErhaiWifiSupplies(boardCheck != nullptr);
+    if (!boardCheck) return;
+
+    uint32_t mapped = 0;
+    for (unsigned i = 0; i < unsigned(ErhaiWifiMmio::Window::Count); ++i) {
+        const auto &range = ErhaiWifiMmio::ranges[i];
+        auto *memory = IODeviceMemory::withRange(range.address, range.bytes);
+        if (!memory) continue;
+        auto *mapping = memory->map(kIOMapAnywhere | kIOMapInhibitCache);
+        memory->release();
+        if (!mapping) continue;
+        if (mapping->getVirtualAddress() && mapping->getLength() >= range.bytes) mapped |= 1u << i;
+        mapping->release();
+    }
+
+    uint32_t address = 0, unit = 0, raw = 0;
+    uint16_t width = 0;
+    uint8_t vcd = 0;
+    int nocRc = Sm8750CmdDbBcm(&cmdDbSnapshot, "SN4", &address, &unit, &width, &vcd);
+    if (!nocRc && (!unit || !width)) nocRc = Sm8750RpmhCorrupt;
+    if (!nocRc) {
+        Sm8750RpmhResult result{};
+        nocRc = Sm8750RpmhReadBcm(&g830.drv2_io, address, &raw, &result);
+        __atomic_store_n(&erhaiWifiSn4Tcs, (1ull << 63) | (uint64_t(result.tcs & 0xfu) << 56) |
+                         (uint64_t(result.step & 0xffu) << 48) | (uint64_t(result.status & 0xffffu) << 32) |
+                         result.command[0], __ATOMIC_RELEASE);
+        if (!nocRc && raw == UINT32_MAX) nocRc = Sm8750RpmhIoError;
+    }
+    __atomic_store_n(&erhaiWifiBoardStatus, (2ull << 56) | (uint64_t(uint8_t(nocRc)) << 48) |
+                     (uint64_t(mapped) << 32) | raw, __ATOMIC_RELEASE);
+    if (boot_progress_stage) boot_progress_stage(nocRc ? "Wi-Fi: board read stopped" : "Wi-Fi: board read complete");
+
 }
 #endif
 
@@ -2365,6 +2429,8 @@ IOReturn runStages(const Adreno830Board *board)
 }
 
 /* ===== Entry and accessors =========================================================================================== */
+bool adreno830_wifi_readback_ready(void);
+
 extern "C" IOReturn adreno830_start(const Adreno830Board *board)
 {
     if(__atomic_exchange_n(&g830.started,true,__ATOMIC_ACQ_REL))return kIOReturnBusy;
@@ -2384,12 +2450,29 @@ extern "C" IOReturn adreno830_start(const Adreno830Board *board)
     const IOReturn result=runStages(board);
     traceClose(result);
 #ifndef ADRENO830_HOST_TEST
-    unsigned readVrm = 0;
-    if (g830.running && __atomic_load_n(&erhaiWifiVrmStatus, __ATOMIC_ACQUIRE) &&
-        PE_parse_boot_argn("erhai-wifi-vrm-read", &readVrm, sizeof readVrm) && readVrm == 1) {
-        __atomic_store_n(&erhaiWifiVrmReadback, 1ull << 40, __ATOMIC_RELEASE);
-        if (!osTable->thread_start || osTable->thread_start(readErhaiWifiVrm, nullptr) != kIOReturnSuccess)
-            __atomic_store_n(&erhaiWifiVrmReadback, 3ull << 40, __ATOMIC_RELEASE);
+    if (__atomic_load_n(&erhaiWifiVrmStatus, __ATOMIC_ACQUIRE)) {
+        const uint32_t checkpoint = (1u << 31) | (uint32_t(adreno830_status.reason) << 16) |
+                                    (uint32_t(adreno830_status.state) << 8) | adreno830_status.stage;
+        __atomic_store_n(&erhaiWifiGpuCheckpoint, checkpoint, __ATOMIC_RELEASE);
+        unsigned readVrm = 0, checkBoard = 0;
+        PE_parse_boot_argn("erhai-wifi-vrm-read", &readVrm, sizeof readVrm);
+        PE_parse_boot_argn("erhai-wifi-board-check", &checkBoard, sizeof checkBoard);
+        if (readVrm == 1 || checkBoard == 1) {
+            if (result != kIOReturnSuccess || !adreno830_wifi_readback_ready()) {
+                __atomic_store_n(&erhaiWifiVrmReadback, 4ull << 40, __ATOMIC_RELEASE);
+                if (boot_progress_stage) boot_progress_stage("Wi-Fi: GPU or DRV2 gate closed");
+                return result;
+            }
+            __atomic_store_n(&erhaiWifiVrmReadback, 1ull << 40, __ATOMIC_RELEASE);
+            if (checkBoard == 1) __atomic_store_n(&erhaiWifiBoardStatus, 1ull << 56, __ATOMIC_RELEASE);
+            if (boot_progress_stage) boot_progress_stage("Wi-Fi: queueing RPMh reader");
+            if (!osTable->thread_start ||
+                osTable->thread_start(readErhaiWifiVrm, checkBoard == 1 ? &erhaiWifiBoardStatus : nullptr) != kIOReturnSuccess) {
+                if (boot_progress_stage) boot_progress_stage("Wi-Fi: RPMh reader could not start");
+                __atomic_store_n(&erhaiWifiVrmReadback, 3ull << 40, __ATOMIC_RELEASE);
+                if (checkBoard == 1) __atomic_store_n(&erhaiWifiBoardStatus, 3ull << 56, __ATOMIC_RELEASE);
+            }
+        }
     }
 #endif
     return result;
@@ -2407,6 +2490,28 @@ extern "C" uint64_t erhai_wifi_vrm_readback(void)
 {
     return __atomic_load_n(&erhaiWifiVrmReadback, __ATOMIC_ACQUIRE);
 }
+extern "C" uint32_t erhai_wifi_gpu_checkpoint(void)
+{
+    return __atomic_load_n(&erhaiWifiGpuCheckpoint, __ATOMIC_ACQUIRE);
+}
+extern "C" uint64_t erhai_wifi_board_status(void)
+{
+    return __atomic_load_n(&erhaiWifiBoardStatus, __ATOMIC_ACQUIRE);
+}
+extern "C" uint64_t erhai_wifi_sn4_tcs(void)
+{
+    return __atomic_load_n(&erhaiWifiSn4Tcs, __ATOMIC_ACQUIRE);
+}
+extern "C" uint32_t erhai_wifi_spmi_status(void)
+{
+    return __atomic_load_n(&erhaiWifiSpmiStatus, __ATOMIC_ACQUIRE);
+}
+extern "C" uint32_t erhai_wifi_spmi_sample(unsigned index)
+{
+    if (index >= ErhaiWifiPower::SupplyCount || (erhai_wifi_spmi_status() >> 24) != 2)
+        return 0;
+    return erhaiWifiSpmiRails[index];
+}
 extern "C" unsigned erhai_wifi_vrm_millivolts(unsigned index)
 {
     if (index >= ErhaiWifiPower::SupplyCount || (erhai_wifi_vrm_readback() >> 40) != 2)
@@ -2419,6 +2524,17 @@ const Sm8750RpmhResources *adreno830_rpmh_resources(void) {return g830.rpmh.gfx.
 const Sm8750SocInfo *adreno830_soc_info(void) {return g830.soc.id?&g830.soc:nullptr;}
 const Sm8750GpuLevelTable *adreno830_levels(void) {return g830.levels.count?&g830.levels:nullptr;}
 const Sm8750RpmhIo *adreno830_drv2_io(void) {return g830.drv2_io.read?&g830.drv2_io:nullptr;}
+/* What the Wi-Fi readback actually needs: the DRV-2 window S1 set up and the Command DB S0 copied. A bring-up that stopped cleanly at S1
+ * or later leaves both behind, so a diagnostic build that stops at S9 (pagani-gpu-stop=9) can still read them; a failed or earlier stop
+ * leaves nothing to read and the thread is not started. g830.running alone kept the thread out of every stopped build. */
+bool adreno830_wifi_readback_ready(void)
+{
+    const uint8_t stage=adreno830_status.stage;
+    const bool reached=g830.running ||
+        (adreno830_status.state==A830Stopped && stage>=A830SPower && stage<A830StageCount);
+    return reached && g830.drv2_io.read && g830.drv2_io.write && g830.drv2_io.delay &&
+           __atomic_load_n(&erhaiWifiVrmStatus,__ATOMIC_ACQUIRE)!=0;
+}
 Sm8750RpmhHost *adreno830_rpmh_host(void) {return g830.host.drv2?&g830.host:nullptr;}
 const Sm8750GpuPowerIo *adreno830_power_io(void) {return g830.power_io.read32?&g830.power_io:nullptr;}
 Sm8750Scm *adreno830_scm(void) {return g830.scm.ops?&g830.scm:nullptr;}

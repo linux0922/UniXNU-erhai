@@ -50,9 +50,11 @@ constexpr uint32_t ebNominalMaxNits = 500u << 16;
 // The range CoreBrightness works in (upstream kMinNits/kMaxNits): the panel luminance is not measured, so these set the slider scale only.
 constexpr uint32_t ebMinNits = 2, ebMaxNits = 500;
 constexpr uint32_t ebFadeLimitMs = 5000, ebFadeStepMs = 16;
-// Diagnostic floor: while the request encoding is still being identified, a write can never drive the panel below this level, so the
-// screen stays readable and the row that reports what arrived can be photographed.
+// Use the original startup guard for all requests until the system has restored brightness.
+constexpr uint64_t ebBootHoldMs = 20000;
 constexpr uint32_t ebDiagnosticFloor = 400;
+uint32_t ebBootLevel;
+uint64_t ebBootDeadline;
 constexpr uint64_t ebRequestPending = 1ull << 63;
 IORegistryEntry *ebRegisteredService;
 
@@ -254,7 +256,9 @@ class ErhaiBacklight : public IOService {
         return ok;
     }
     void requestLevel(uint32_t target, uint32_t ms = 0) {
-        if (target < ebDiagnosticFloor) target = ebDiagnosticFloor;
+        const uint32_t hold = ebBootLevel ? ebBootLevel : ebDiagnosticFloor;
+        if (target < hold && mach_absolute_time() < ebBootDeadline) target = hold;
+        else if (!target) return; // A late zero restore must not overwrite the active brightness.
         const uint64_t request = ebRequestPending | ((uint64_t)target << 16) | ms;
         __atomic_store_n(&pending, request, __ATOMIC_RELEASE);
         timer->setTimeoutUS(1);
@@ -316,6 +320,9 @@ public:
                 erhai_backlight_stats[7] = level;
                 break;
             }
+        ebBootLevel = level;
+        nanoseconds_to_absolutetime(ebBootHoldMs * NSEC_PER_MSEC, &ebBootDeadline);
+        ebBootDeadline += mach_absolute_time();
         goal = level;
         loop = IOWorkLoop::workLoop();
         timer = IOTimerEventSource::timerEventSource(this, &ErhaiBacklight::applyRequest);

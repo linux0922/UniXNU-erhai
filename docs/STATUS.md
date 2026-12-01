@@ -16,10 +16,10 @@ listed as pending even when the code is written.
 | Colour | ✅ | `SYSMEM + BGRX` (`sheng-tu-debug=sysmem,nocb`, `sheng-dpu-pat=50462721`): App Store / App Library / Dock blue correct (2026-11-29) |
 | Touch | ✅ | NT36536 firmware loaded, HID reports dispatched; 243 events with 0 errors in one logged run |
 | Buttons | ✅ | power and volume-up via PMIC PON `PWRKEY`/`RESIN`, volume-down via PM8550 GPIO6; reported as HID Report 2 |
-| Backlight | 🟡 | native slider changes real brightness (2026-11-30), service registered as `AppleARMBacklight`; diagnostic floor still clamps at 400, full range / Control Centre / sleep-off and wake not tested |
+| Backlight | ✅ | boots **lit** on the current baseline and the slider changes real brightness (2026-12-01, `wifi-spmi-blguard`); the 400 floor was removed; lock-screen off and wake recovery still untested |
 | GPU acceptance | 🟡 | no sustained frame-rate, interaction-time copy or fence-timeout numbers yet; intermittent stuck-at-logo is still unexplained (`retired=4~5`, `HID=0`, `timeout≈submit`) |
 | CPU topology / DVFS | ❌ | 8 cores run, but asymmetric (2+6) scheduling, frequency scaling and thermal behaviour are not implemented or measured |
-| Wi-Fi | ❌ | PCIe0 probe stopped before DBI: `WIFI S=1 PD=0 CLKOFF=1ff RST=0`. Power-domain votes and QMP/PHY bring-up are the next step |
+| Wi-Fi | ❌ | SPMI now samples all nine rails (`SPMI S=1`), `smpd4`/`smpf5` enable bits read zero, the VRM readback times out and SN4 ownership is unconfirmed. PCIe0 still reports `PD=0`, `CLKOFF=5ff`; a board-check image stuck at the logo and the readback thread never ran (S9 stop leaves `g830.running` false) |
 | Audio, battery gauge, Bluetooth, USB host | ❌ | no device evidence in this repository yet |
 
 ## Baseline image
@@ -67,6 +67,26 @@ Still open:
   "rebuild the kernel", not "rebuild everything".
 - **Counters not captured.** The successful boot was confirmed by using the device, not by photographing the
   diagnostic panel, so `CPY n=1` / `NGP x/x/0` for this exact kernel are not on record.
+
+## 2026-12-01 overnight
+
+Current bootable baseline is `…-ngp-wifi-spmi-blguard.img`
+(`f2bbaa730410e3e8d75cec5558658de7e7d58ab9bb4157204b0eac42a7afe0cf`): booted with `fastboot boot`, screen lit on
+its own, brightness adjustable, GPU hand-off enabled. It keeps the display initialisation of `wifi-spmi` and only
+adds one rule — after the 20 s boot protection window, a zero-brightness request is skipped instead of written.
+
+Why that rule exists: adding the Wi-Fi/backlight work broke the boot in a way that looked like a logo hang. Four
+iterations chased it — `startlight` (wrote 1433 and a cold lamp sequence), `blrestore` (removed the deadline and
+tied brightness to display power), `blhandoff` (restored the previous start path), `cpuscanout` (`sheng-fb-gpu=0`
+control). Two findings worth keeping:
+
+- the panel could be **dark rather than hung**: `wifi-startlight` reached the system with the screen black until
+  the user raised brightness by hand;
+- with `sheng-fb-gpu=1` a frame can be held by the presenter when the client never replies, and the timer that expires
+  waiting for the next frame does not cancel the frame already handed over.
+
+Wi-Fi state, unchanged in principle: nine rails readable over SPMI, `smpd4`/`smpf5` disabled, VRM readback
+timeout, SN4 vote ownership unresolved, no PMIC/NoC writes, link training never started.
 
 ## What a reviewer should check first
 

@@ -1,0 +1,125 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
+/* Copyright (c) 2017, The Linux Foundation. All rights reserved. */
+/* Generated from the Erhai Linux revision b46305b07e799281ec3e31a58085749120d74c9b. */
+#pragma once
+
+namespace ErhaiQmpV7 {
+
+struct RegisterValue { uint16_t offset; uint8_t value; };
+
+constexpr uint16_t serdesBase = 0x0000;
+constexpr uint16_t pcsBase = 0x0400;
+constexpr uint16_t pcs_miscBase = 0x0800;
+constexpr uint16_t txBase = 0x1000;
+constexpr uint16_t rxBase = 0x1200;
+constexpr uint16_t tx2Base = 0x1800;
+constexpr uint16_t rx2Base = 0x1a00;
+
+constexpr uint16_t swReset = pcsBase + 0x000;
+constexpr uint16_t startControl = pcsBase + 0x044;
+constexpr uint16_t status = pcsBase + 0x014;
+constexpr uint16_t powerControl = pcsBase + 0x040;
+
+constexpr RegisterValue serdes[] = {
+    {0x0c0, 0x01}, // QSERDES_V7_COM_SSC_EN_CENTER
+    {0x0cc, 0x62}, // QSERDES_V7_COM_SSC_PER1
+    {0x0d0, 0x02}, // QSERDES_V7_COM_SSC_PER2
+    {0x060, 0xf8}, // QSERDES_V7_COM_SSC_STEP_SIZE1_MODE0
+    {0x064, 0x01}, // QSERDES_V7_COM_SSC_STEP_SIZE2_MODE0
+    {0x000, 0x93}, // QSERDES_V7_COM_SSC_STEP_SIZE1_MODE1
+    {0x004, 0x01}, // QSERDES_V7_COM_SSC_STEP_SIZE2_MODE1
+    {0x0e0, 0x90}, // QSERDES_V7_COM_CLK_ENABLE1
+    {0x0e4, 0x82}, // QSERDES_V7_COM_SYS_CLK_CTRL
+    {0x0f4, 0x07}, // QSERDES_V7_COM_PLL_IVCO
+    {0x070, 0x02}, // QSERDES_V7_COM_CP_CTRL_MODE0
+    {0x010, 0x02}, // QSERDES_V7_COM_CP_CTRL_MODE1
+    {0x074, 0x16}, // QSERDES_V7_COM_PLL_RCTRL_MODE0
+    {0x014, 0x16}, // QSERDES_V7_COM_PLL_RCTRL_MODE1
+    {0x078, 0x36}, // QSERDES_V7_COM_PLL_CCTRL_MODE0
+    {0x018, 0x36}, // QSERDES_V7_COM_PLL_CCTRL_MODE1
+    {0x110, 0x08}, // QSERDES_V7_COM_SYSCLK_EN_SEL
+    {0x0bc, 0x0a}, // QSERDES_V7_COM_BG_TIMER
+    {0x120, 0x42}, // QSERDES_V7_COM_LOCK_CMP_EN
+    {0x080, 0x04}, // QSERDES_V7_COM_LOCK_CMP1_MODE0
+    {0x084, 0x0d}, // QSERDES_V7_COM_LOCK_CMP2_MODE0
+    {0x020, 0x0a}, // QSERDES_V7_COM_LOCK_CMP1_MODE1
+    {0x024, 0x1a}, // QSERDES_V7_COM_LOCK_CMP2_MODE1
+    {0x088, 0x41}, // QSERDES_V7_COM_DEC_START_MODE0
+    {0x028, 0x34}, // QSERDES_V7_COM_DEC_START_MODE1
+    {0x090, 0xab}, // QSERDES_V7_COM_DIV_FRAC_START1_MODE0
+    {0x094, 0xaa}, // QSERDES_V7_COM_DIV_FRAC_START2_MODE0
+    {0x098, 0x01}, // QSERDES_V7_COM_DIV_FRAC_START3_MODE0
+    {0x030, 0x55}, // QSERDES_V7_COM_DIV_FRAC_START1_MODE1
+    {0x034, 0x55}, // QSERDES_V7_COM_DIV_FRAC_START2_MODE1
+    {0x038, 0x01}, // QSERDES_V7_COM_DIV_FRAC_START3_MODE1
+    {0x140, 0x14}, // QSERDES_V7_COM_VCO_TUNE_MAP
+    {0x164, 0x34}, // QSERDES_V7_COM_CLK_SELECT
+    {0x03c, 0x01}, // QSERDES_V7_COM_HSCLK_SEL_1
+    {0x01c, 0x04}, // QSERDES_V7_COM_CORECLK_DIV_MODE1
+    {0x174, 0x16}, // QSERDES_V7_COM_CMN_CONFIG_1
+    {0x1bc, 0x0f}, // QSERDES_V7_COM_ADDITIONAL_MISC_3
+    {0x170, 0xa0}, // QSERDES_V7_COM_CORE_CLK_EN
+};
+
+constexpr RegisterValue tx[] = {
+    {0x084, 0x35}, // QSERDES_V7_TX_LANE_MODE_1
+    {0x08c, 0x10}, // QSERDES_V7_TX_LANE_MODE_3
+    {0x090, 0x31}, // QSERDES_V7_TX_LANE_MODE_4
+    {0x094, 0x7f}, // QSERDES_V7_TX_LANE_MODE_5
+    {0x0e4, 0x02}, // QSERDES_V7_TX_PI_QEC_CTRL
+    {0x040, 0x08}, // QSERDES_V7_TX_RES_CODE_LANE_OFFSET_RX
+    {0x03c, 0x14}, // QSERDES_V7_TX_RES_CODE_LANE_OFFSET_TX
+};
+
+constexpr RegisterValue rx[] = {
+    {0x1a4, 0x38}, // QSERDES_V7_RX_DFE_CTLE_POST_CAL_OFFSET
+    {0x0dc, 0x11}, // QSERDES_V7_RX_GM_CAL
+    {0x160, 0xbf}, // QSERDES_V7_RX_RX_MODE_00_HIGH
+    {0x164, 0xbf}, // QSERDES_V7_RX_RX_MODE_00_HIGH2
+    {0x168, 0xb7}, // QSERDES_V7_RX_RX_MODE_00_HIGH3
+    {0x16c, 0xea}, // QSERDES_V7_RX_RX_MODE_00_HIGH4
+    {0x15c, 0x3f}, // QSERDES_V7_RX_RX_MODE_00_LOW
+    {0x174, 0x09}, // QSERDES_V7_RX_RX_MODE_01_HIGH
+    {0x178, 0x49}, // QSERDES_V7_RX_RX_MODE_01_HIGH2
+    {0x17c, 0x1b}, // QSERDES_V7_RX_RX_MODE_01_HIGH3
+    {0x180, 0x9c}, // QSERDES_V7_RX_RX_MODE_01_HIGH4
+    {0x170, 0xd1}, // QSERDES_V7_RX_RX_MODE_01_LOW
+    {0x188, 0x09}, // QSERDES_V7_RX_RX_MODE_10_HIGH
+    {0x18c, 0x49}, // QSERDES_V7_RX_RX_MODE_10_HIGH2
+    {0x190, 0x1b}, // QSERDES_V7_RX_RX_MODE_10_HIGH3
+    {0x194, 0x9c}, // QSERDES_V7_RX_RX_MODE_10_HIGH4
+    {0x184, 0xd1}, // QSERDES_V7_RX_RX_MODE_10_LOW
+    {0x0c4, 0x3e}, // QSERDES_V7_RX_TX_ADAPT_PRE_THRESH1
+    {0x0c8, 0x1e}, // QSERDES_V7_RX_TX_ADAPT_PRE_THRESH2
+    {0x0cc, 0xd2}, // QSERDES_V7_RX_TX_ADAPT_POST_THRESH
+    {0x008, 0x09}, // QSERDES_V7_RX_UCDR_FO_GAIN
+    {0x014, 0x05}, // QSERDES_V7_RX_UCDR_SO_GAIN
+    {0x04c, 0x08}, // QSERDES_V7_RX_UCDR_SB2_THRESH1
+    {0x050, 0x08}, // QSERDES_V7_RX_UCDR_SB2_THRESH2
+    {0x0d8, 0x09}, // QSERDES_V7_RX_VGA_CAL_CNTRL2
+    {0x118, 0x1c}, // QSERDES_V7_RX_SIGDET_ENABLES
+    {0x11c, 0x60}, // QSERDES_V7_RX_SIGDET_CNTRL
+    {0x0f8, 0x07}, // QSERDES_V7_RX_RX_IDAC_TSETTLE_LOW
+    {0x1f8, 0x08}, // QSERDES_V7_RX_SIGDET_CAL_TRIM
+};
+
+constexpr RegisterValue pcs[] = {
+    {0x0dc, 0x05}, // QPHY_V7_PCS_REFGEN_REQ_CONFIG1
+    {0x188, 0x77}, // QPHY_V7_PCS_RX_SIGDET_LVL
+    {0x198, 0x0b}, // QPHY_V7_PCS_RATE_SLEW_CNTRL1
+    {0x1e0, 0x0f}, // QPHY_V7_PCS_EQ_CONFIG2
+    {0x1d0, 0x8c}, // QPHY_V7_PCS_PCS_TX_RX_CONFIG
+    {0x168, 0x17}, // QPHY_V7_PCS_G12S1_TXDEEMPH_M6DB
+    {0x170, 0x2e}, // QPHY_V7_PCS_G3S2_PRE_GAIN
+};
+
+constexpr RegisterValue pcs_misc[] = {
+    {0x0a4, 0x1e}, // QPHY_PCIE_V6_PCS_PCIE_EQ_CONFIG1
+    {0x0f4, 0x27}, // QPHY_PCIE_V6_PCS_PCIE_RXEQEVAL_TIME
+    {0x00c, 0x1d}, // QPHY_PCIE_V6_PCS_PCIE_POWER_STATE_CONFIG2
+    {0x014, 0x07}, // QPHY_PCIE_V6_PCS_PCIE_POWER_STATE_CONFIG4
+    {0x020, 0xc1}, // QPHY_PCIE_V6_PCS_PCIE_ENDPOINT_REFCLK_DRIVE
+    {0x094, 0x00}, // QPHY_PCIE_V6_PCS_PCIE_OSC_DTCT_ACTIONS
+};
+
+} // namespace ErhaiQmpV7

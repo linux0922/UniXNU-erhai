@@ -201,6 +201,8 @@ int Sm8750CmdDbCopy(const Sm8750RpmhIo *,Sm8750CmdDb *out)
     out->bytes=Sm8750CmdDbBytes;
     return Sm8750RpmhOk;
 }
+// This GPU-stage fixture has no Wi-Fi regulator entries. CMD DB lookup is tested separately.
+int Sm8750CmdDbVrm(const Sm8750CmdDb *, const char *, uint32_t *) { return Sm8750RpmhNotFound; }
 int Sm8750RpmhResourcesParse(const Sm8750CmdDb *,Sm8750RpmhResources *out)
 {
     *out={};
@@ -1385,6 +1387,24 @@ int main()
           overlay[0][1]=="SOC 618 FC 0 BIN 190 FW ok" && overlay[0][2]=="ARC gfx 16 mx 15 cx 15 gmxc -");
     ++stops;
 
+    /* ---- Wi-Fi readback entry: it needs the DRV-2 window S1 sets up and the Command DB S0 copied, not a full bring-up.
+     * g830.running alone kept the readback out of every stopped build, so a diagnostic stop at S9 showed no RD row at all. The
+     * counters of this block stay out of `stops`, which the PASS line pins. --------------------------------------------------- */
+    for(uint8_t stage=0;stage<A830StageCount;++stage) {
+        b=board13t();b.knobs.stop=stage;
+        CHECK(run(&b)==kIOReturnSuccess && adreno830_status.state==A830Stopped);
+        CHECK(adreno830_wifi_readback_ready()==(stage>=A830SPower));
+    }
+    /* Test an unconditional S0 failure and an S5 failure after DRV-2 was initialized. */
+    b=board13t();faults["Sm8750CmdDbCopy"]={kIOReturnIOError,0,0,0};
+    CHECK(run(&b)!=kIOReturnSuccess && adreno830_status.state==A830Failed && !adreno830_wifi_readback_ready());
+    faults.clear();
+    b=board13t();faults["A830Gmu::coldBoot"]={kIOReturnTimeout,7,A830ReasonTimeout,0};
+    CHECK(run(&b)!=kIOReturnSuccess && adreno830_status.state==A830Failed && !adreno830_wifi_readback_ready());
+    faults.clear();
+    /* A full run allows it as before. */
+    b=board13t();
+    CHECK(run(&b)==kIOReturnSuccess && adreno830_running() && adreno830_wifi_readback_ready());
     /* ---- One injected failure per module call: that stage fails once, nothing retried or published ------------------ */
     auto inject=[&](const Point &point,uint32_t profile) {
         b=board13t(profile);
