@@ -141,8 +141,14 @@ def main():
         before_syms, after_syms = set(reference_symbols), set(symbols)
         gone, came = before_syms - after_syms, after_syms - before_syms
         print(f"  vs reference: {len(gone)} removed, {len(came)} added")
+        # Symbols the archive build renames to avoid duplicate definitions (the ErhaiA830 prefix) are
+        # isolation copies: dropping one means the linker did not need it, not that code went away.
+        isolated = [name for name in gone if "_ErhaiA830" in name]
+        if isolated:
+            print(f"    ({len(isolated)} isolation copy/copies not linked, e.g. {isolated[0]})")
         interesting = [name for name in sorted(gone)
-                       if any(needle in name for needle in ("erhai_", "Erhai", "Adreno", "ArmSmmu"))]
+                       if name not in isolated
+                       and any(needle in name for needle in ("erhai_", "Erhai", "Adreno", "ArmSmmu"))]
         for name in interesting[:8]:
             print(f"    - {name}")
         if len(interesting) > 8:
