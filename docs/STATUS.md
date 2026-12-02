@@ -163,6 +163,12 @@ A kernel built against the from-source display archive links, packages and passe
   that boot was confirmed by using the device.
 - **Wi-Fi has no working power path.** Nine rails readable, two enable bits zero, no PMIC/NoC writes, link training
   never started.
+- **The DTB in the image is not the DTB this repository produces.** `prepare-erhai-dtb.py` reproduces the pinned
+  reference exactly (`9201ea6c…`, 268,066 bytes), but the DTB inside the current baseline is 268,150 bytes and carries
+  one extra node: `/reserved-memory/splash_region`, `reg = <0 fc800000 0 2b00000>`, `label = "cont_splash_region"` —
+  the GOP framebuffer. That node was added by a step outside this repository; nothing here inserts it, and the setup
+  boot images do not contain it either. A container reassembled with the script's DTB would lose the reservation, so
+  `tools/verify-build` flags the difference instead of hiding it.
 - **The UEFI prefix is not built here yet.** Every input for it is present and the DTB reproduces bit-exactly, but
   `stuart_update` has to fetch `Mu-Basetools` and `mu_nasm` from a GitHub release and that transfer did not finish in
   15 minutes. The base container therefore still comes from the maintainer's workspace.
