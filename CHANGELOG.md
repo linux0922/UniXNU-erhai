@@ -1,0 +1,40 @@
+# Changelog
+
+Not every commit — the changes a user of this repository would notice.
+
+## 2026-12-02
+
+**One command builds the kernel and the image.**
+
+- `tools/build` is the entry point: `doctor`, `inputs`, `tree`, `a830`, `container`, `image`, `verify`, `all`.
+- `tools/build a830` compiles `libErhaiS9Metal639.a` from `drivers/Adreno830` plus the two `kits/` trees;
+  four members whose source does not exist anywhere are taken from `baseline/prebuilt/` and named there.
+- `tools/build image` compiles the kernel, swaps it into a base image, then runs `tools/verify-build` on the result.
+- `tools/build container` assembles an image from individual parts, keeping a donor's volume structure and
+  hash-checking every replacement before writing.
+- `tools/verify-build` gives an offline verdict: six payloads, DTB, boot arguments, kernel symbols, plus a
+  symbol diff against a reference image.
+
+**The kernel builds from a fresh clone again.** Three separate gaps had to be closed: `--erhai-buttons` was never
+passed, the PCIe/Wi-Fi platform units were not compiled, and even when compiled they were not copied into the archive.
+
+**Reproducibility, explained rather than chased.** Two builds from the same inputs differ in 12 bytes of `__LINKEDIT` —
+relocation entries whose symbol index shifted. Code, data and all 52,232 symbols are identical; `tools/compare-kernel`
+proves it.
+
+**CI** now compiles every script, runs `doctor`, and checks the archive manifest on each push.
+
+## 2026-12-01
+
+- Synced the Wi-Fi/PCIe/backlight work: `ErhaiPcie`, `ErhaiPcieGcc`, `ErhaiQmpV7`, `ErhaiWifi`, `ErhaiWifiMmio`,
+  `ErhaiWifiRailVote`, and the display-side SN4/SPMI diagnostics.
+- `baseline/` carries the device-tree delta that had never been committed anywhere, pinned to upstream revisions;
+  `scripts/fetch-inputs.py` materialises it plus the A830 reference from codeload.
+- `tools/check-a830` compares an archive with the manifest of the snapshot it came from.
+
+## 2026-11-30
+
+- `drivers/Adreno830` and `drivers/NativeMobileDisplay` enter the repository with the design notes in `docs/STATUS.md`.
+- An image whose kernel is built here boots to the desktop with the GPU engaged and the brightness slider working.
+  The first attempt failed because the diagnostic profile never installs the GPU addon; the desktop profile does.
+- `docs/INSTALL.md` describes booting by `fastboot boot` and the three ways it fails.
