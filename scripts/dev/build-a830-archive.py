@@ -60,6 +60,8 @@ def main():
     parser.add_argument("--adreno-metal", type=Path, help="drivers/AdrenoMetal from the tree (default: <tree>/drivers/AdrenoMetal)")
     parser.add_argument("--accelerator-object", type=Path,
                         help="fallback NativeAdrenoAccelerator.late.o when llvm-objcopy cannot stage it")
+    parser.add_argument("--prebuilt-dir", type=Path,
+                        help="directory of prebuilt members to prefer (e.g. a unit whose source is missing)")
     parser.add_argument("-j", "--jobs", type=int, default=os.cpu_count() or 4)
     args = parser.parse_args()
 
@@ -138,6 +140,16 @@ def main():
                 objects.append(bindings_object)
             print(f"  accelerator staging unavailable ({error.cmd[0]}); reused {fallback}")
             print("  original-bindings.o is still generated here; only the .late unit is reused")
+
+    if args.prebuilt_dir:
+        replaced = []
+        for index, obj in enumerate(objects):
+            candidate = args.prebuilt_dir / obj.name
+            if candidate.is_file():
+                shutil.copy2(candidate, obj)
+                replaced.append(obj.name)
+        if replaced:
+            print(f"  replaced with prebuilt members: {', '.join(sorted(replaced))}")
 
     ar = ["llvm-ar"] if subprocess.run(["which", "llvm-ar"], capture_output=True).returncode == 0 else ["xcrun", "ar"]
     subprocess.run([*ar, "rcs", str(args.out), *map(str, objects)], check=True)

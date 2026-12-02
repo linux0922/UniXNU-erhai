@@ -136,6 +136,23 @@ units (`ErhaiWifi` 38 symbols, `ErhaiPcie` 20, `ErhaiQmpV7` 8). **Not booted** â
 verification gap. Two inputs still come from outside the repository: the A830 archive (`libErhaiS9Metal639.a`, must be
 the one matching the sources) and the display archive.
 
+### What blocks a from-source archive, precisely
+
+Two symbols have no definition in any tree on this machine:
+
+| symbol | referenced by | found in |
+| --- | --- | --- |
+| `NativeAdrenoMemory::importSurface(IOMemoryDescriptor*, unsigned long, unsigned int)` | `Adreno830Start.o` | only inside the reference archive's `NativeAdrenoMemory.o` |
+| `erhai_metal_ram_result(char*, unsigned)` | `ErhaiGpuInputsProbe.o` | not defined by any archive member |
+
+`NativeAdrenoMemory.cpp` here is dated 2026-11-05 and predates the call; the prebuilt member was compiled from a newer
+source that is not in `drivers/`, not in the board tree, not in the UniXNU checkout and not in the old
+`erhai-adreno830-src` snapshot. `scripts/dev/build-a830-archive.py --prebuilt-dir` can substitute such members so the
+rest of the archive is still compiled from source, but that does not remove the dependency â€” it names it.
+
+Recovering that file (a backup, another machine, or a fork) is the only way to close this. Reimplementing a memory-mapping
+method from disassembly without a device to test it would be guessing, so it has not been attempted.
+
 ## End-to-end result (2026-12-02)
 
 From a **fresh download of `main` (`a2678647`)**, on Linux with `clang-24`, an image builds end to end:
