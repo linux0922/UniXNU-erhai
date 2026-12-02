@@ -44,9 +44,9 @@ without help. Two findings from getting there:
 | Pinned third-party trees | ✅ | `tools/build inputs` — codeload at the revisions in `baseline/PIN`, avoids the blocked `github.com` |
 | A830 archive | ✅ | `tools/build a830` — 53 members: 49 compiled, 1 generated, 3 from `baseline/prebuilt/` |
 | Kernel + packaging | ✅ | `tools/build image` — driver objects, relink, prelink, kernel swap, hashes |
+| Display archive | ✅ | `tools/build display --darwinboot <dir>` — 4 members, three compiled here, bindings assembled from the tree's audit output |
 | Container assembly | ✅ | `tools/build container --donor base.img --kernel work/build/kernel.compressed` |
 | Offline verdict | ✅ | `tools/verify-build IMG --against <baseline.img>` |
-| Display archive | ⚠️ input | needs a kernelcache from an IPSW for the ABI audit |
 | Base container parts | ⚠️ input | prefix needs an EDK2 build; addon is signed on macOS; trust cache needs the owner key |
 | `GpuAddonReader.o`, prepared tree | ⚠️ input | one prebuilt object and a prepared UniXNU checkout |
 
@@ -118,6 +118,36 @@ The kernel built this way carries **both** copies — 22 prefixed and 28 plain R
 vendor image that booted to the desktop carries. `UfsCheckpointUnavailable.o` is a 528-byte stub for
 `erhai_ufs_checkpoint`; this repository does not need it because `build-erhai-smp8-s9.sh` emits the stub itself at link
 time.
+
+### The display archive is built here too
+
+`libErhaiPresentDisplay.late.a` has four members. Three are compiled from this repository
+(`NativeLegacyDisplay.cpp`, `NativeGOPPresenter.cpp`, and `baseline/kits/erhai/LegacyDisplayProbe.cpp`), each staged
+into its `.late` form by dropping `__DATA,__mod_init_func` and exporting the file's own initializer; the fourth,
+`original-bindings.o`, is assembled from the `.set` aliases the prepared tree carries.
+
+```
+archive 1,043,856 B  4 members      (vendor: 1,039,408 B)
+tools/compare-archive: 3 of 4 identical, 1 differs
+```
+
+The one that differs is `NativeLegacyDisplay.late.o`, and only in what it *references*: four symbols the vendor
+member did not need (`erhai_wifi_cold_status`, `erhai_wifi_rail_vote`, `erhai_wifi_sn4_tcs`, `_strlen`). No defined
+symbol differs, so the interface it offers is unchanged.
+
+Two things this does **not** remove:
+
+- **The bindings are not re-derived.** `original-bindings.o` holds 195 absolute addresses and the 358-entry owned
+  vtable, produced by auditing the original 21H461 kernelcache (`scripts/audit-mobile-graphics-legacy.py`). The
+  prepared tree stores that output; rebuilding *the audit* still needs the original kernel. It is not in the
+  backup's SystemOS volume — that is a cryptex volume this host's `libfsapfs` (2020) cannot mount, and the kernelcache
+  inside the OS volume is compressed, so it does not appear as a prelinked Mach-O in a raw scan.
+- **`DiagFont.h` comes from DarwinBoot** (`--darwinboot <DarwinBootPkg/Driver>`), a BSD-licensed diagnostic font
+  table. `ErhaiFullGop.h`, which the same compile record force-includes from a path in the maintainer's home
+  directory, is now vendored at `drivers/NativeMobileDisplay/ErhaiFullGop.h` so a clone does not inherit that path.
+
+A kernel built against the from-source display archive links, packages and passes `tools/verify-build` with
+`backlight 40 / buttons 1 / wifi 55 / addon 3`. It has not been booted.
 
 ## Open problems
 

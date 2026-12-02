@@ -28,16 +28,18 @@ the one in `docs/BUILD.md`.
 4. `tools/build a830` — compiles `libErhaiS9Metal639.a`: 49 members from source, one generated, three from
    `baseline/prebuilt/`. The build prints which members it substituted, and `baseline/prebuilt/README.md` says why each
    is there and what removes it.
-5. `tools/build image --base <image> --display-archive <a> --reader <GpuAddonReader.o> --against <baseline.img>` —
+5. `tools/build display --darwinboot <DarwinBootPkg/Driver>` — compiles the display archive. The ABI bindings are the
+   prepared tree's audit output; the audit itself needs the original kernelcache.
+6. `tools/build image --base <image> --reader <GpuAddonReader.o> --against <baseline.img>` —
    compiles the driver objects, relinks, prelinks, swaps the kernel, and runs `tools/verify-build` on the result.
-   `tools/build all` chains steps 2–5.
+   Both archives are picked up automatically if the earlier stages built them; `tools/build all` chains 2–6.
 6. Read the verdict. `FAIL` means do not copy the image to a device: a dropped boot argument, a changed payload or
    missing symbols. `NOTE ... changed on purpose?` is a decision for the user, not for you.
-7. Optional, before any device session: `tools/verify_image.py <base> <image>` confirms only the kernel entry differs.
-8. Boot: `fastboot getvar product` reports `sun` on this board (the SM8750 platform name, not `erhai`), and
+8. Optional, before any device session: `tools/verify_image.py <base> <image>` confirms only the kernel entry differs.
+9. Boot: `fastboot getvar product` reports `sun` on this board (the SM8750 platform name, not `erhai`), and
    `fastboot getvar unlocked` must be `yes`; then `fastboot boot <image>`.
-9. Acceptance: the lines in `docs/STATUS.md`. A counter that does not advance is a failure, not a pass.
-10. Report: image hash, what was tested, what the screen showed, and which known failure mode in `docs/BUILD.md`
+10. Acceptance: the lines in `docs/STATUS.md`. A counter that does not advance is a failure, not a pass.
+11. Report: image hash, what was tested, what the screen showed, and which known failure mode in `docs/BUILD.md`
     matched.
 
 ## Comparing builds

@@ -74,6 +74,8 @@ tools/build doctor        # lists what is missing, does not guess
 tools/build inputs        # pinned third-party trees (baseline + A830 reference)
 tools/build tree          # ./unixnu --prepare   (once per tree, takes a while)
 tools/build a830          # no arguments: compiles the archive from ~/erhai-a830-s0 and ~/UniXNU
+tools/build display --darwinboot <DarwinBootPkg/Driver>   # compiles the display archive
+                          # the ABI bindings come from the prepared tree; see below
 tools/build image --base <image with addon+trust> --display-archive <a> \
     --reader <GpuAddonReader.o> --against <image accepted on hardware>
                           # kernel + packaging + an offline verdict; reuses the archive a830 just built
@@ -95,9 +97,13 @@ the A830 side: 49 members compile from `drivers/Adreno830` plus the board tree's
 `Adreno830Start.cpp` and `NativeAdrenoMemory.cpp` are composed with the driver build's fragments before compiling —
 `--no-compose` compiles the plain files instead, which is only useful for showing the difference.
 
-Two inputs are still not produced by this repository: the base image container (UEFI prefix, DTB, ADT, Data, GPU addon,
-trust cache) and `libErhaiPresentDisplay.late.a`. `doctor` reports them as missing rather than failing later inside the
-link.
+One input is still not produced by this repository: the base image container (UEFI prefix, DTB, ADT, Data, GPU addon,
+trust cache). Both code archives are now built here. `doctor` reports the container as missing rather than failing
+later inside the link.
+
+The display archive needs two things the tree supplies: `OriginalLegacyFramebufferABI.h` and `original-bindings.S`,
+which are the output of auditing the original kernelcache. Rebuilding the archive works from those; rebuilding *the
+audit* needs the 21H461 kernelcache itself. `--darwinboot` supplies `DiagFont.h` from the DarwinBoot package.
 
 There are two lanes. Pick by what you have, not by what is convenient.
 

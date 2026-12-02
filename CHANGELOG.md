@@ -21,6 +21,13 @@ the same fragments (also for `Adreno830Start.cpp`) instead of shipping a compile
 made the gap visible: 44 of 51 shared members were interface-identical, and the archive's start unit was missing ten
 functions the vendor member had.
 
+**The display archive is built from source as well.** Four members: three compiled here
+(`NativeLegacyDisplay`, `NativeGOPPresenter`, the display probe) and `original-bindings.o` assembled from the `.set`
+aliases the prepared tree already carries. Against the vendor archive, three members are identical and the fourth
+only references four symbols the vendor member did not need. `tools/build display` runs it; `tools/build image` picks
+the result up on its own. `ErhaiFullGop.h`, previously force-included from a path in one home directory, is now in the
+repository.
+
 **The archive's duplicate RPMh copy is isolated, like the vendor's.** The tree's RPMh unit is linked next to the
 archive, so the archive's own copy is renamed with the `_ErhaiA830` prefix — 26 symbols, definitions and references.
 The kernel then carries both, 22 prefixed and 28 plain, which is what the vendor image that reached the desktop

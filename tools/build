@@ -115,6 +115,15 @@ def stage_verify(args):
     return run(command)
 
 
+def stage_display(args):
+    tree = Path(args.tree or (Path(args.a830_source or (Path.home() / "erhai-a830-s0")) / "tree"))
+    command = [PY, "scripts/dev/build-display-archive.py", "--tree", tree,
+               "--out", args.display_out]
+    if args.darwinboot:
+        command += ["--darwinboot", args.darwinboot]
+    return run(command)
+
+
 def stage_container(args):
     if not args.donor:
         print("--donor is required: a boot image whose volume structure is kept", file=sys.stderr)
@@ -138,6 +147,11 @@ def stage_image(args):
     if not args.base:
         print("--base is required: an image that already carries the GPU addon and its trust bundle", file=sys.stderr)
         return 2
+    if not args.display_archive:
+        built = Path(args.display_out)
+        if built.is_file():
+            args.display_archive = str(built)
+            print(f"using the display archive built by the display stage: {built}")
     home = args.a830_home
     if not home:
         built = Path(args.a830_out).parent / "home"
@@ -174,6 +188,9 @@ def stage_all(args):
     code = stage_a830(args)
     if code:
         return code
+    code = stage_display(args)
+    if code:
+        return code
     archive = Path(args.a830_out)
     if not archive.is_file():
         print(f"archive missing after the a830 stage: {archive}", file=sys.stderr)
@@ -188,6 +205,7 @@ STAGES = {
     "inputs": stage_inputs,
     "tree": stage_tree,
     "a830": stage_a830,
+    "display": stage_display,
     "container": stage_container,
     "verify": stage_verify,
     "image": stage_image,
@@ -208,6 +226,8 @@ def main():
     parser.add_argument("--inputs", help="A830 inputs directory (default: ~/erhai-a830-s0/inputs)")
     parser.add_argument("--unixnu", help="UniXNU checkout that carries the SMMU kit (default: ~/UniXNU)")
     parser.add_argument("--a830-out", default="work/a830/libErhaiS9Metal639.a")
+    parser.add_argument("--display-out", default="work/display/libErhaiPresentDisplay.late.a")
+    parser.add_argument("--darwinboot", help="DarwinBootPkg/Driver directory (supplies DiagFont.h)")
     parser.add_argument("--a830-source", help="directory holding the A830 tree, inputs and driver (default: ~/erhai-a830-s0)")
     parser.add_argument("--image", help="image for the verify stage")
     parser.add_argument("--against", help="image accepted on hardware, for comparison")

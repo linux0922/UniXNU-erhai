@@ -32,6 +32,7 @@ tools/build image --base <镜像> \
 | 系统卷 | ✅ | `scripts/prepare-gpu-ufs.py` 从你自己的 IPSW 生成 |
 | 镜像容器 | ⚠️ 需自备 | 带 GPU addon 与信任清单的 base 镜像目前仍由维护者工作区提供 |
 | A830 归档 | ✅ 一条命令 | `tools/build a830` 从源码编 49 个成员，4 个无源码的成员放在 `baseline/prebuilt/` 并注明来源 |
+| 显示归档 | ✅ 一条命令 | `tools/build display` 从仓库源码编 3 个成员，ABI 绑定取自准备树里的审计产物 |
 | Metal 插件 | ⚠️ 需 macOS | addon 需要 iPhoneOS SDK 签名 |
 
 装好镜像后的启动、判据与失败处理见 [docs/INSTALL.md](docs/INSTALL.md)，逐项变更见 [CHANGELOG.md](CHANGELOG.md)；每个阶段缺什么，`tools/build doctor` 会直接列出来，不会假装能编。
@@ -41,6 +42,7 @@ tools/build image --base <镜像> \
 | 命令 | 产出 |
 | --- | --- |
 | `tools/build a830` | `libErhaiS9Metal639.a`（49 个成员现编，4 个来自 `baseline/prebuilt/`） |
+| `tools/build display` | `libErhaiPresentDisplay.late.a`（3 个成员现编，1 个由审计产物汇编） |
 | `tools/build container` | 从零件组装启动镜像，保留 donor 的卷结构 |
 | `tools/build image` | 编译内核、打包镜像，并自动跑一次离线判定 |
 | `tools/verify-build IMG --against 基线` | 零件、DTB、启动参数、内核符号四项检查 |
