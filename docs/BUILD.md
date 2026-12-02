@@ -3,6 +3,38 @@
 Target: OnePlus Pad 2 Pro **OPD2413** (`erhai`, SM8750 + Adreno 830), iPadOS **17.7.11 / 21H461**, booted with
 `fastboot boot` from RAM. Nothing here writes a partition.
 
+## Checking a build without hardware
+
+```bash
+tools/verify-build out/erhai.img --against images/baseline.img
+```
+
+Prints the six payloads with hashes, compares them with the reference image, diffs the boot arguments
+(`+` added, `-` dropped, `~` changed) and inspects the kernel's symbols: counts for backlight, buttons,
+Wi-Fi/PCIe and the GPU addon, then how many `erhai_*/Adreno*` symbols appeared or disappeared.
+
+Read it like this:
+
+| output | meaning |
+| --- | --- |
+| `FAIL critical argument dropped: …` | a switch the reference needed is gone — this is the black-screen class of bug |
+| `FAIL <part> differs` | a payload changed that this build had no reason to touch |
+| `FAIL no symbols for …` | the code behind a feature is missing, whatever the arguments say |
+| `NOTE critical argument changed on purpose? …` | deliberate change, your call |
+| `NOTE n erhai/Adreno symbols disappeared` | something was renamed or dropped; confirm it was intended |
+| `structural checks passed` | the four checks agree — it still says nothing about booting |
+
+## Assembling a container from parts
+
+```bash
+tools/build container --donor images/baseline.img --kernel work/build/kernel.compressed \
+    --out out/erhai.img
+```
+
+`--donor` supplies the volume structure (including long-file-name entries) and every part you do not
+replace; `--kernel/--adt/--trust/--data/--addon/--toml/--prefix/--dtb` replace individual parts. Each
+replacement is read back from the new volume and hash-checked before the image is written.
+
 ## Building the UEFI prefix
 
 `scripts/build-erhai-uefi.py` stages the Erhai platform package (from `patches/uefi-*.patch`, the UniXNU checkout and

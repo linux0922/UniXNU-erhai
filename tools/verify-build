@@ -121,6 +121,10 @@ def main():
         if differing:
             warnings.append(f"critical argument changed on purpose? {', '.join(differing)}")
 
+    reference_symbols = None
+    if args.against:
+        reference_symbols = kernel_symbols(kernel_blob(theirs["kernel.macho"]))
+
     symbols = kernel_symbols(kernel_blob(mine["kernel.macho"]))
     print("\nkernel symbols")
     if symbols is None:
@@ -132,6 +136,19 @@ def main():
             if not hits:
                 problems.append(f"no symbols for {feature}")
             print(f"  {feature:<12}{hits:>5}  {state}")
+
+    if symbols is not None and reference_symbols is not None:
+        before_syms, after_syms = set(reference_symbols), set(symbols)
+        gone, came = before_syms - after_syms, after_syms - before_syms
+        print(f"  vs reference: {len(gone)} removed, {len(came)} added")
+        interesting = [name for name in sorted(gone)
+                       if any(needle in name for needle in ("erhai_", "Erhai", "Adreno", "ArmSmmu"))]
+        for name in interesting[:8]:
+            print(f"    - {name}")
+        if len(interesting) > 8:
+            print(f"    … {len(interesting) - 8} more")
+        if interesting:
+            warnings.append(f"{len(interesting)} erhai/Adreno symbols disappeared; check they were not part of this change")
 
     print("\nverdict")
     for warning in warnings:
