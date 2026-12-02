@@ -1,8 +1,9 @@
 # AGENTS.md
 
 You are building a bootable RAM image for **OnePlus Pad 2 Pro OPD2413** (`erhai`, SM8750 / Adreno 830) that runs
-iPadOS **17.7.11 (21H461)**. Read `docs/BUILD.md` before the first command. The USB profile in `README.md` is an
-older, narrower configuration; the local-UFS + GPU lane is described in `docs/BUILD.md` and `docs/STATUS.md`.
+iPadOS **17.7.11 (21H461)**. Read `docs/BUILD.md` before the first command, and `docs/STATUS.md` for what is actually
+verified on hardware. The USB profile in `README.md` is an older, narrower configuration; the local-UFS + GPU lane is
+the one in `docs/BUILD.md`.
 
 ## Hard rules
 
@@ -13,22 +14,43 @@ older, narrower configuration; the local-UFS + GPU lane is described in `docs/BU
    keys, `unique-chip-id`, device identifiers. They are inputs, not sources.
 4. **Stop on the first missing input and name it.** Do not substitute a similar volume, a stale base image, or a
    guessed chip id. Do not "fix" a build failure by disabling a check.
-5. Record for every image: SHA-256, which host artifacts produced it, and the screen lines actually observed.
+5. Record for every image: image hash, kernel hash, the `inputs` digest printed by the build, and the screen lines
+   actually observed.
+6. **Never claim a boot you did not see.** A successful build, a passing `verify-build` and a full symbol table are all
+   compatible with a black screen.
 
 ## Order of work
 
-1. `python3 scripts/doctor.py --ipsw <path>` — reports which toolchain, host trees and inputs are present. If
-   anything is missing, report the list to the user and stop.
-2. Build or locate, in this order: UEFI → DTB → ADT (`scripts/make-erhai-adt.py`, `--gpu-addon` when the GPU
-   addon must be handed over) → Data seed (`scripts/prepare-ram-data.py` or `scripts/prepare-gpu-ufs.py`) →
-   kernel (lane A or B in `docs/BUILD.md`) → Metal addon + owner trust (macOS only) → image.
-3. Verify: `python3 tools/verify_image.py <base> <image>` (positional), then `sha256sum`. Kernel, addon and
-   trust entries must be the only differences from the base unless the change says otherwise.
-4. Boot: `fastboot getvar product` reports `sun` on this board (the SM8750 platform name, not `erhai`), and
+1. `tools/build doctor` — reports what this host has and what is missing, and names the missing items. If something is
+   missing, report the list and stop.
+2. `tools/build inputs` — materialises the pinned baseline tree and the A830 reference from `baseline/PIN`.
+3. `tools/build tree` — prepares the UniXNU checkout (once; slow).
+4. `tools/build a830` — compiles `libErhaiS9Metal639.a`. Four members come from `baseline/prebuilt/`; the build prints
+   which ones it substituted, and `baseline/prebuilt/README.md` says why each is there and what removes it.
+5. `tools/build image --base <image> --display-archive <a> --reader <GpuAddonReader.o> --against <baseline.img>` —
+   compiles the driver objects, relinks, prelinks, swaps the kernel, and runs `tools/verify-build` on the result.
+   `tools/build all` chains steps 2–5.
+6. Read the verdict. `FAIL` means do not copy the image to a device: a dropped boot argument, a changed payload or
+   missing symbols. `NOTE ... changed on purpose?` is a decision for the user, not for you.
+7. Optional, before any device session: `tools/verify_image.py <base> <image>` confirms only the kernel entry differs.
+8. Boot: `fastboot getvar product` reports `sun` on this board (the SM8750 platform name, not `erhai`), and
    `fastboot getvar unlocked` must be `yes`; then `fastboot boot <image>`.
-5. Acceptance: check the lines in `docs/STATUS.md`. A counter that does not advance is a failure, not a pass.
-6. Report: image hash, what was tested, what the screen showed, and which of the known failure modes in
-   `docs/BUILD.md` matched.
+9. Acceptance: the lines in `docs/STATUS.md`. A counter that does not advance is a failure, not a pass.
+10. Report: image hash, what was tested, what the screen showed, and which known failure mode in `docs/BUILD.md`
+    matched.
+
+## Comparing builds
+
+Do not compare images by `sha256` and conclude anything. The link is not byte-reproducible: two builds from identical
+inputs differ in 12 bytes inside `__LINKEDIT` (symbol numbering), with identical sections and symbols. Use:
+
+| Question | Tool |
+| --- | --- |
+| Are these two kernels the same code? | `tools/compare-kernel a.macho b.macho` |
+| Did this build consume different inputs? | the `inputs` digest both builds print |
+| Is this archive from the sources I have? | `tools/check-a830 --archive <a>` |
+| Did my image change something it should not? | `tools/verify-build IMG --against baseline.img` |
+| What is inside this image? | `tools/inspect-image IMG` |
 
 ## Where things live
 
@@ -37,9 +59,10 @@ older, narrower configuration; the local-UFS + GPU lane is described in `docs/BU
 | `drivers/Adreno830/` | A830 kernel driver, S0–S10 bring-up, SM8750 platform glue (RPMh, PCIe/Wi-Fi power), host tests |
 | `drivers/NativeMobileDisplay/` | display driver, NGP hand-off presenter, backlight service, Wi-Fi probe |
 | `drivers/ErhaiUsbTouch/`, `drivers/BootProgress/` | USB block transport, NT36536 touch, boot diagnostics |
-| `tools/` | image/FAT/Mach-O tools, verification, boot-argument editing |
+| `baseline/` | the device-tree delta the build compiles, pinned by `PIN`; `prebuilt/` holds the four members that cannot be compiled here |
+| `tools/` | `build` entry point, image/FAT/Mach-O tools, verification, boot-argument editing |
 | `scripts/` | board checks, upstream preparation, ADT, Data seed, userspace bundle |
-| `scripts/dev/` | developer-lane relink/prelink scripts (host paths, see `docs/BUILD.md`) |
+| `scripts/dev/` | developer-lane relink/prelink, archive build, container assembly |
 
-Push changes to `main` or open a pull request against it. Publish source, scripts, hashes and redacted test
-evidence; keep payloads and identifiers in the local workspace.
+Push changes to `main` or open a pull request against it. Publish source, scripts, hashes and redacted test evidence;
+keep payloads and identifiers in the local workspace.

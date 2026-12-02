@@ -24,6 +24,10 @@ proves it.
 
 **CI** now compiles every script, runs `doctor`, and checks the archive manifest on each push.
 
+**Documents match the code again.** `STATUS.md` is reordered so the current state comes first and the superseded
+"the archive cannot be built" section is gone; `AGENTS.md`, `BUILD.md` and `README.md` all point at `tools/build`
+instead of the individual scripts.
+
 ## 2026-12-01
 
 - Synced the Wi-Fi/PCIe/backlight work: `ErhaiPcie`, `ErhaiPcieGcc`, `ErhaiQmpV7`, `ErhaiWifi`, `ErhaiWifiMmio`,

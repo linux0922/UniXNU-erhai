@@ -2,23 +2,27 @@
 
 面向一加平板 2 Pro（OPD2413，代号 erhai，SM8750 平台）的 iPadOS / XNU 移植项目。本 fork 继续完善全程 USB 供盘、原生触控和板级驱动，欢迎同型号设备的使用者和开发者一起复现问题、提交日志和修复。
 
-## 当前状态（2026-11-30）
+## 当前状态（2026-12-02）
 
-本地 UFS 系统卷已能在 OPD2413 上进入桌面：A830 GPU 参与桌面合成与画面输出，触控、实体按键和原生亮度滑块可用。逐层验收状态和实机证据见 [docs/STATUS.md](docs/STATUS.md)；两条构建路径、必须由使用者自备的输入和已知失败形态见 [docs/BUILD.md](docs/BUILD.md)。给自动化代理的入口是 [AGENTS.md](AGENTS.md)（先跑 `python3 scripts/doctor.py`）。
+本地 UFS 系统卷已能在 OPD2413 上进入桌面：A830 GPU 参与桌面合成与画面输出，触控、实体按键和原生亮度滑块可用。逐层验收状态和实机证据见 [docs/STATUS.md](docs/STATUS.md)；构建路径、必须由使用者自备的输入和已知失败形态见 [docs/BUILD.md](docs/BUILD.md)。给自动化代理的入口是 [AGENTS.md](AGENTS.md)（先跑 `tools/build doctor`）。
 
-驱动与显示源码已在 `drivers/Adreno830/`、`drivers/NativeMobileDisplay/`，工具在 `tools/`。把它们接进 `board.toml` 组件、让 `unixnu build kernel` 一条命令出镜像，是下一步的集成工作。
+驱动与显示源码已在 `drivers/Adreno830/`、`drivers/NativeMobileDisplay/`，工具在 `tools/`。A830 驱动归档与内核现在都能在 Linux 上从本仓库源码构建；把它们接进 `board.toml` 组件、让 `unixnu build kernel` 走同一套源码，仍是集成工作。
+
+最近一次实机验证的镜像由本仓库内核构建（`46f277ac…`，桌面可达、GPU 参与合成）。此后的镜像只做到"能构建且通过离线结构检查"，**没有上机**——`docs/STATUS.md` 里逐项标注了这一点。
 
 ## 自己构建
 
 和 [onepluspad-2pro-macos](https://github.com/yzddmr6/onepluspad-2pro-macos) 一样，本项目不发布预编译镜像：内核与驱动可以完整地从源码构建，系统卷内容按许可只能由使用者从自己的 IPSW 生成。
 
 ```bash
-tools/build doctor                                  # 先看这台机器缺什么
-tools/build inputs                                  # 拉取锁定版本的第三方树
-tools/build tree                                    # 准备 UniXNU 源码树
+tools/build doctor          # 先看这台机器缺什么，缺项直接点名
+tools/build inputs          # 拉取锁定版本的第三方树
+tools/build tree            # 准备 UniXNU 源码树（较慢，每棵树一次）
+tools/build a830            # 从源码编 libErhaiS9Metal639.a（零参数）
 tools/build image --base <镜像> \
     --display-archive <libErhaiPresentDisplay.late.a> \
-    --reader <GpuAddonReader.o> --out out/erhai.img
+    --reader <GpuAddonReader.o> --out out/erhai.img \
+    --against <已实机验收的镜像>   # 构建完自动给离线判定
 ```
 
 | 阶段 | 状态 | 说明 |

@@ -6,7 +6,7 @@ Target: OnePlus Pad 2 Pro **OPD2413** (`erhai`, SM8750 + Adreno 830), iPadOS **1
 ## Checking a build without hardware
 
 ```bash
-tools/verify-build out/erhai.img --against images/baseline.img
+tools/verify-build out/erhai.img --against <image accepted on hardware>
 ```
 
 Prints the six payloads with hashes, compares them with the reference image, diffs the boot arguments
@@ -27,7 +27,7 @@ Read it like this:
 ## Assembling a container from parts
 
 ```bash
-tools/build container --donor images/baseline.img --kernel work/build/kernel.compressed \
+tools/build container --donor <base.img> --kernel work/build/kernel.compressed \
     --out out/erhai.img
 ```
 
@@ -60,9 +60,9 @@ tools/build doctor        # lists what is missing, does not guess
 tools/build inputs        # pinned third-party trees (baseline + A830 reference)
 tools/build tree          # ./unixnu --prepare   (once per tree, takes a while)
 tools/build a830          # no arguments: compiles the archive from ~/erhai-a830-s0 and ~/UniXNU
-tools/build image --base <image> --display-archive <a> --reader <GpuAddonReader.o> --against <baseline.img>
+tools/build image --base <image with addon+trust> --display-archive <a> \
+    --reader <GpuAddonReader.o> --against <image accepted on hardware>
                           # kernel + packaging + an offline verdict; reuses the archive a830 just built
-tools/build image --base <image with addon+trust> --display-archive <a> --reader <obj> --out out/erhai.img
 fastboot boot out/erhai.img
 ```
 
@@ -73,20 +73,20 @@ tools/check-a830 --archive ~/erhai-a830-s0/libErhaiS9Metal639.a
 ```
 
 It compares the archive with `baseline/a830-archive.json` — the manifest that snapshot was built from — and prints
-which sources have drifted. Nine of the 50 sources are `kits/` files (`AdrenoPM4`, `ArmSmmu4K*`) that live in the
-UniXNU tree, not here; the rest are in `drivers/Adreno830/`. Rebuilding the archive from source needs those kits plus
-the compile record, which the manifest does not carry.
+which sources have drifted. This matters when linking a vendor archive, and `tools/build a830` replaces that need for
+the A830 side: 49 members compile from `drivers/Adreno830` plus the board tree's `AdrenoPM4` kit and the UniXNU
+`ArmSmmu4K` kit, and four members come from `baseline/prebuilt/` (see that directory's README).
 
-Three inputs are still not produced by this repository: the base image container (UEFI + DTB + ADT + Data + GPU
-addon + trust), `libErhaiS9Metal639.a`, and `libErhaiPresentDisplay.late.a`. `doctor` reports them as missing rather
-than failing later inside the link. Closing that gap is the remaining integration work.
+Two inputs are still not produced by this repository: the base image container (UEFI prefix, DTB, ADT, Data, GPU addon,
+trust cache) and `libErhaiPresentDisplay.late.a`. `doctor` reports them as missing rather than failing later inside the
+link.
 
 There are two lanes. Pick by what you have, not by what is convenient.
 
-| Lane | Needs | Produces | Status (2026-11-30) |
+| Lane | Needs | Produces | Status (2026-12-02) |
 | --- | --- | --- | --- |
-| **A. Hermetic** — upstream `UniXNU` at `upstream.rev` + this repo | macOS 15 runner (Xcode, iPhoneOS SDK), python 3.12 | kernel payload, Metal userspace bundle | works in CI for kernel payload + userspace bundle; **the A830 driver and display sources are not wired into `board.toml` yet** |
-| **B. Developer** — the WSL host trees that produced the current images | Ubuntu/WSL2 + LLVM 24 (Apple target), the three host trees listed below, a known-good base image | a new `kernel.macho` swapped into an existing image | this is how every image in `docs/STATUS.md` was produced |
+| **A. Hermetic** — upstream `UniXNU` at `upstream.rev` + this repo | macOS 15 runner (Xcode, iPhoneOS SDK), python 3.12 | kernel payload, Metal userspace bundle | works in CI for kernel payload + userspace bundle; **the A830 driver and display sources are still not wired into `board.toml`** |
+| **B. Developer** — `tools/build` on Linux + a known-good base image | Ubuntu/WSL2, LLVM with an Apple target, `~/erhai-a830-s0`, `~/UniXNU`, a base image | archive + `kernel.macho` + image, with an offline verdict | this is how every image in `docs/STATUS.md` was produced, and what `tools/build` automates |
 
 ## Inputs only you can supply
 
