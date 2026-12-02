@@ -104,6 +104,9 @@ def sha(path):
 
 
 def tool(name):
+    override = os.environ.get('ERHAI_LLVM_BIN')
+    if override and (Path(override) / name).is_file():
+        return str(Path(override) / name)
     found = shutil.which(name)
     if found:
         return found
@@ -231,10 +234,17 @@ def stage_accelerator(tree, source, out, record, extra):
     assembly = out / 'obj/original-bindings.S'
     assembly.write_text(''.join(f'.globl {name}\n.set {name}, {address:#x}\n' for name, address in sorted(bindings.items())
                                 if name in imports))
-    sdk = subprocess.run(['xcrun', '--sdk', 'iphoneos', '--show-sdk-path'], check=True, capture_output=True, text=True).stdout.strip()
+    try:
+        sdk = subprocess.run(['xcrun', '--sdk', 'iphoneos', '--show-sdk-path'], check=True,
+                             capture_output=True, text=True).stdout.strip()
+    except (FileNotFoundError, subprocess.CalledProcessError):
+        sdk = None   # Linux: the bindings are pure .set aliases and need no SDK
     bound = out / 'obj/original-bindings.o'
-    subprocess.run(['xcrun', 'clang', '-target', 'arm64-apple-ios17.0', '-isysroot', sdk, '-c', str(assembly), '-o', str(bound)],
-                   check=True)
+    assembler = ['xcrun', 'clang'] if sdk else [shutil.which('clang') or 'clang']
+    command = [*assembler, '-target', 'arm64-apple-ios17.0']
+    if sdk:
+        command += ['-isysroot', sdk]
+    subprocess.run([*command, '-c', str(assembly), '-o', str(bound)], check=True)
     late = out / 'obj/NativeAdrenoAccelerator.late.o'
     late.unlink(missing_ok=True)
     subprocess.run([tool('llvm-objcopy'), '--remove-section=__DATA,__mod_init_func',

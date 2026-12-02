@@ -1,0 +1,149 @@
+#!/usr/bin/env python3
+"""Compile the A830 archive from this repository's sources.
+
+The kernel links against `libErhaiS9Metal639.a`, which until now was built outside this
+repository. Everything it contains is source here except the UniXNU `kits/` units, so the
+archive can be rebuilt: this walks the object list recorded in `baseline/a830-archive.json`,
+compiles each unit with the same XNU record the kernel build uses, and archives the result.
+
+    scripts/dev/build-a830-archive.py --tree ~/erhai-a830-s0/tree \
+        --inputs ~/erhai-a830-s0/inputs --out work/a830/libErhaiS9Metal639.a --only A830Fence
+
+`--only` exists so one unit can be checked before compiling fifty. Objects are compared with
+`tools/check-a830` afterwards; byte equality with the old archive is not expected (different
+clang build), symbol equality is.
+"""
+import argparse
+import json
+import os
+import shlex
+import subprocess
+import sys
+from pathlib import Path
+import runpy
+import shutil
+
+REPO = Path(__file__).resolve().parents[2]
+MANIFEST = REPO / "baseline" / "a830-archive.json"
+
+
+def source_for(member, source, kits):
+    stem = member.removesuffix(".o").removesuffix(".platform").removesuffix(".kit")
+    for candidate in (
+        source / (stem + ".cpp"),
+        source / (stem + ".c"),
+        source / "platform/sm8750" / (stem + ".cpp"),
+        source / "platform/sm8750" / (stem + ".c"),
+    ):
+        if candidate.exists():
+            return candidate
+    for root in kits:
+        for candidate in (root / stem / (stem + ".c"), root / stem / (stem + ".cpp"),
+                          root / (stem + ".c"), root / (stem + ".cpp")):
+            if candidate.exists():
+                return candidate
+        found = next(iter(sorted(root.rglob(stem + ".c"))), None) if root.exists() else None
+        if found:
+            return found
+    return None
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--tree", type=Path, required=True, help="tree that carries the XNU build records")
+    parser.add_argument("--source", type=Path, default=REPO / "drivers/Adreno830")
+    parser.add_argument("--kits", type=Path, action="append", default=[],
+                        help="kits/ directory, repeatable (default: <tree>/kits)")
+    parser.add_argument("--inputs", type=Path, help="A830 inputs directory (firmware headers)")
+    parser.add_argument("--out", type=Path, default=REPO / "work/a830/libErhaiS9Metal639.a")
+    parser.add_argument("--only", action="append", default=[], help="compile only these members, for a quick check")
+    parser.add_argument("--adreno-metal", type=Path, help="drivers/AdrenoMetal from the tree (default: <tree>/drivers/AdrenoMetal)")
+    parser.add_argument("--accelerator-object", type=Path,
+                        help="fallback NativeAdrenoAccelerator.late.o when llvm-objcopy cannot stage it")
+    parser.add_argument("-j", "--jobs", type=int, default=os.cpu_count() or 4)
+    args = parser.parse_args()
+
+    kits = args.kits or [args.tree / "kits"]
+    manifest = json.loads(MANIFEST.read_text())
+    members = args.only or manifest["objects"]
+
+    recipe = runpy.run_path(str(args.source / "scripts/build-adreno830.py"))
+    record = recipe["load_record"](args.tree, recipe["CXX_RECORD"])
+    c_record = recipe["load_record"](args.tree, recipe["C_RECORD"])
+
+    includes = ["-I", str(args.source), "-I", str(args.source / "platform/sm8750"),
+                "-I", str(args.tree / ".cache/xnu-work/osfmk")]
+    for root in kits:
+        if not root.exists():
+            continue
+        for kit in sorted(path for path in root.iterdir() if path.is_dir()):
+            includes += ["-I", str(kit)]
+    if args.inputs:
+        includes += ["-I", str(args.inputs)]
+    repro = shlex.split(os.environ.get("ERHAI_REPRO_FLAGS", ""))
+    flags = [*repro, *includes, *recipe["WARNINGS"], "-Wno-self-assign",
+             "-Wno-parentheses-equality", "-Wno-missing-designated-field-initializers"]
+
+    objects, missing = [], []
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    for member in members:
+        unit = source_for(member, args.source, kits)
+        if unit is None:
+            missing.append(member)
+            continue
+        obj = args.out.parent / member
+        chosen = c_record if unit.suffix == ".c" else record
+        unit_flags = list(flags)
+        if unit.suffix == ".c":
+            unit_flags += ["-I", str(args.source / "platform/sm8750")]
+        recipe["compile_one"]((chosen, unit, obj, unit_flags))
+        objects.append(obj)
+        print(f"  {member:<34} <- {unit.relative_to(args.source) if args.source in unit.parents else unit}")
+
+    if missing:
+        print(f"\n{len(missing)} members have no source here: {', '.join(missing)}")
+    if not objects:
+        print("nothing compiled", file=sys.stderr)
+        return 1
+
+    if args.only:
+        print(f"\n{len(objects)} object(s) in {args.out.parent}; archive not written for --only runs")
+        return 0
+
+    # The accelerator unit and its ABI bindings are generated, not compiled from a plain
+    # source file: stage_accelerator() emits the shim, the bound unit and original-bindings.o.
+    # NativeAdrenoAccelerator.cpp includes "../AdrenoMetal/OriginalAcceleratorABI.h": a path
+    # relative to drivers/, not an -I entry, so the sibling directory has to exist.
+    metal = args.adreno_metal or (args.tree / "drivers/AdrenoMetal")
+    sibling = args.source.parent / "AdrenoMetal"
+    if metal.is_dir() and not sibling.exists():
+        sibling.symlink_to(metal, target_is_directory=True)
+        print(f"  linked {sibling} -> {metal}")
+
+    if "stage_accelerator" in recipe:
+        try:
+            staged, bindings, plan = recipe["stage_accelerator"](args.tree, args.source, args.out.parent, record, flags)
+            objects += staged
+            print(f"  staged {len(staged)} generated object(s); bindings {len(bindings)}; plan {plan}")
+        except subprocess.CalledProcessError as error:
+            # llvm-objcopy without Mach-O --globalize-symbol cannot stage the accelerator unit.
+            # The unit is ABI-bound but address-free; its .late form is a build product we can reuse.
+            fallback = args.accelerator_object
+            if not fallback or not Path(fallback).is_file():
+                raise
+            shutil.copy2(fallback, args.out.parent / Path(fallback).name)
+            objects.append(args.out.parent / Path(fallback).name)
+            bindings_object = args.out.parent / "obj" / "original-bindings.o"
+            if bindings_object.exists():
+                objects.append(bindings_object)
+            print(f"  accelerator staging unavailable ({error.cmd[0]}); reused {fallback}")
+            print("  original-bindings.o is still generated here; only the .late unit is reused")
+
+    ar = ["llvm-ar"] if subprocess.run(["which", "llvm-ar"], capture_output=True).returncode == 0 else ["xcrun", "ar"]
+    subprocess.run([*ar, "rcs", str(args.out), *map(str, objects)], check=True)
+    print(f"\narchive {args.out}  {args.out.stat().st_size} bytes  {len(objects)} members")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

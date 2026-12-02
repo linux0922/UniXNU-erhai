@@ -88,6 +88,21 @@ control). Two findings worth keeping:
 Wi-Fi state, unchanged in principle: nine rails readable over SPMI, `smpd4`/`smpf5` disabled, VRM readback
 timeout, SN4 vote ownership unresolved, no PMIC/NoC writes, link training never started.
 
+### A830 archive: buildable, link not yet proven
+
+`scripts/dev/build-a830-archive.py` now rebuilds `libErhaiS9Metal639.a` from this repository:
+
+- 49 of 51 members compile from `drivers/Adreno830` plus the two `kits/` trees (`AdrenoPM4` and the SMMU kit that
+  lives in the UniXNU checkout, not in the board tree — the board tree has a different kit with the same name);
+- `original-bindings.o` is generated from the audited ABI plan (three `.set` aliases) and assembles on Linux once the
+  `xcrun`/SDK step is optional;
+- `NativeAdrenoAccelerator.late.o` is the one member still reused from the reference: staging it needs
+  `llvm-objcopy --globalize-symbol`, which the Linux LLVM 18 build does not support for Mach-O.
+
+Linking a kernel against this archive **fails**, and the linker prints no diagnostic — so the cause is not yet known.
+Until that is explained, `tools/check-a830` remains the only trustworthy statement about an archive: use the reference
+`libErhaiS9Metal639.a` for builds, and the rebuilt one only for experiments.
+
 ### Rebuild of the 12-01 sources now links
 
 Getting a build out of the 12-01 sources took three separate fixes, each one only visible after the previous worked:
