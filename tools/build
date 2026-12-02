@@ -124,7 +124,14 @@ def stage_container(args):
         value = getattr(args, name)
         if value:
             command += [f"--{name}", value]
-    return run(command)
+    code = run(command)
+    if code:
+        return code
+    print("\nverify")
+    check = [PY, "tools/verify-build", args.out]
+    if args.against:
+        check += ["--against", args.against]
+    return run(check)
 
 
 def stage_image(args):
