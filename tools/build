@@ -51,12 +51,29 @@ def stage_doctor(args):
     unixnu = Path(args.unixnu or (Path.home() / "UniXNU"))
     rows.append(("UniXNU kits", (unixnu / "kits/ArmSmmu4K").is_dir(), str(unixnu)))
 
+    # The UEFI prefix needs its own toolchain: an EDK2 checkout, a compiled BaseTools (located by
+    # EDK_TOOLS_PATH), nasm, and the pytool packages in whichever interpreter runs this.
+    uefi = Path(args.uefi or os.environ.get("ERHAI_UEFI") or "/nonexistent")
+    rows.append(("UEFI checkout", (uefi / "build_uefi.py").is_file(),
+                 str(uefi) if (uefi / "build_uefi.py").is_file() else "--uefi <EDK2 checkout>"))
+    edk = os.environ.get("EDK_TOOLS_PATH")
+    rows.append(("EDK_TOOLS_PATH", bool(edk and Path(edk).is_dir()),
+                 edk if edk else "unset; build Mu_Basecore/BaseTools and export it"))
+    rows.append(("nasm", bool(shutil.which("nasm")), shutil.which("nasm") or "apt install nasm"))
+    try:
+        import edk2toolext  # noqa: F401
+        pytool = True
+    except Exception:
+        pytool = False
+    rows.append(("edk2 pytool packages", pytool,
+                 "importable" if pytool else "pip install edk2-pytool-extensions edk2-pytool-library"))
+
     width = max(len(name) for name, _, _ in rows)
     for name, ok, detail in rows:
         print(f"  {'ok  ' if ok else 'MISS'} {name:<{width}}  {detail}")
-    print("\nStill inputs rather than source: the display archive (needs a kernelcache from an IPSW) and the base")
-    print("container (needs an EDK2 build for the prefix and a macOS-signed GPU addon). The A830 archive is built")
-    print("here, minus the four members in baseline/prebuilt. See docs/BUILD.md.")
+    print("\nBoth code archives are built here: the A830 archive minus the three members in baseline/prebuilt, and")
+    print("the display archive minus its ABI bindings, which the prepared tree carries. Still an input: the base")
+    print("container, whose prefix needs an EDK2 build and whose GPU addon is signed on macOS. See docs/BUILD.md.")
     return 0
 
 
@@ -227,6 +244,7 @@ def main():
     parser.add_argument("--reader", help="GpuAddonReader.o")
     parser.add_argument("--inputs", help="A830 inputs directory (default: ~/erhai-a830-s0/inputs)")
     parser.add_argument("--unixnu", help="UniXNU checkout that carries the SMMU kit (default: ~/UniXNU)")
+    parser.add_argument("--uefi", help="EDK2 checkout for the UEFI prefix (default: $ERHAI_UEFI)")
     parser.add_argument("--a830-out", default="work/a830/libErhaiS9Metal639.a")
     parser.add_argument("--display-out", default="work/display/libErhaiPresentDisplay.late.a")
     parser.add_argument("--darwinboot", help="DarwinBootPkg/Driver directory (supplies DiagFont.h)")
