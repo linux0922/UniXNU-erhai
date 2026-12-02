@@ -27,7 +27,7 @@ tools/build image --base <镜像> \
 | 输入拉取 | ✅ | 按 `baseline/PIN` 取基线树与 Pagani 参考，带 `inputs` 指纹 |
 | 系统卷 | ✅ | `scripts/prepare-gpu-ufs.py` 从你自己的 IPSW 生成 |
 | 镜像容器 | ⚠️ 需自备 | 带 GPU addon 与信任清单的 base 镜像目前仍由维护者工作区提供 |
-| A830 归档 | ⚠️ 需自备 | `libErhaiS9Metal639.a` 与 display 归档同样尚未纳入一键构建 |
+| A830 归档 | ✅ 一条命令 | `tools/build a830` 从源码编 49 个成员，4 个无源码的成员放在 `baseline/prebuilt/` 并注明来源 |
 | Metal 插件 | ⚠️ 需 macOS | addon 需要 iPhoneOS SDK 签名 |
 
 装好镜像后的启动、判据与失败处理见 [docs/INSTALL.md](docs/INSTALL.md)；每个阶段缺什么，`tools/build doctor` 会直接列出来，不会假装能编。

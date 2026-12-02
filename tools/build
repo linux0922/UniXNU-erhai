@@ -63,6 +63,23 @@ def stage_tree(args):
     return run([str(REPO / "unixnu"), "--prepare"])
 
 
+def stage_a830(args):
+    tree = Path(args.tree or (Path.home() / "unixnu-pinned/out/erhai/tree"))
+    kits = [tree / "kits"]
+    for extra in (args.unixnu, Path.home() / "UniXNU"):
+        if extra:
+            candidate = Path(extra) / "kits"
+            if candidate.is_dir():
+                kits.append(candidate)
+                break
+    command = [PY, "scripts/dev/build-a830-archive.py", "--tree", tree,
+               "--inputs", args.inputs or (Path.home() / "erhai-a830-s0/inputs"),
+               "--out", args.a830_out]
+    for kit in kits:
+        command += ["--kits", kit]
+    return run(command)
+
+
 def stage_image(args):
     if not args.base:
         print("--base is required: an image that already carries the GPU addon and its trust bundle", file=sys.stderr)
@@ -94,6 +111,7 @@ STAGES = {
     "doctor": stage_doctor,
     "inputs": stage_inputs,
     "tree": stage_tree,
+    "a830": stage_a830,
     "image": stage_image,
     "all": stage_all,
 }
@@ -109,6 +127,9 @@ def main():
     parser.add_argument("--a830-home", help="directory with libErhaiS9Metal639.a, inputs/ and driver/")
     parser.add_argument("--display-archive", help="libErhaiPresentDisplay.late.a built from these sources")
     parser.add_argument("--reader", help="GpuAddonReader.o")
+    parser.add_argument("--inputs", help="A830 inputs directory (default: ~/erhai-a830-s0/inputs)")
+    parser.add_argument("--unixnu", help="UniXNU checkout that carries the SMMU kit (default: ~/UniXNU)")
+    parser.add_argument("--a830-out", default="work/a830/libErhaiS9Metal639.a")
     args = parser.parse_args()
     return STAGES[args.stage](args)
 

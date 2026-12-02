@@ -9,6 +9,7 @@ Target: OnePlus Pad 2 Pro **OPD2413** (`erhai`, SM8750 + Adreno 830), iPadOS **1
 tools/build doctor        # lists what is missing, does not guess
 tools/build inputs        # pinned third-party trees (baseline + A830 reference)
 tools/build tree          # ./unixnu --prepare
+tools/build a830          # compile libErhaiS9Metal639.a from source (4 members from baseline/prebuilt)
 tools/build image --base <image with addon+trust> --display-archive <a> --reader <obj> --out out/erhai.img
 fastboot boot out/erhai.img
 ```

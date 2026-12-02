@@ -60,7 +60,7 @@ def main():
     parser.add_argument("--adreno-metal", type=Path, help="drivers/AdrenoMetal from the tree (default: <tree>/drivers/AdrenoMetal)")
     parser.add_argument("--accelerator-object", type=Path,
                         help="fallback NativeAdrenoAccelerator.late.o when llvm-objcopy cannot stage it")
-    parser.add_argument("--prebuilt-dir", type=Path,
+    parser.add_argument("--prebuilt-dir", type=Path, default=REPO / "baseline/prebuilt",
                         help="directory of prebuilt members to prefer (e.g. a unit whose source is missing)")
     parser.add_argument("-j", "--jobs", type=int, default=os.cpu_count() or 4)
     args = parser.parse_args()
@@ -127,10 +127,11 @@ def main():
             staged, bindings, plan = recipe["stage_accelerator"](args.tree, args.source, args.out.parent, record, flags)
             objects += staged
             print(f"  staged {len(staged)} generated object(s); bindings {len(bindings)}; plan {plan}")
-        except subprocess.CalledProcessError as error:
+        except Exception as error:  # objcopy refusal surfaces as CalledProcessError
             # llvm-objcopy without Mach-O --globalize-symbol cannot stage the accelerator unit.
             # The unit is ABI-bound but address-free; its .late form is a build product we can reuse.
-            fallback = args.accelerator_object
+            fallback = args.accelerator_object or (args.prebuilt_dir / "NativeAdrenoAccelerator.late.o"
+                                                   if args.prebuilt_dir else None)
             if not fallback or not Path(fallback).is_file():
                 raise
             shutil.copy2(fallback, args.out.parent / Path(fallback).name)
@@ -140,6 +141,34 @@ def main():
                 objects.append(bindings_object)
             print(f"  accelerator staging unavailable ({error.cmd[0]}); reused {fallback}")
             print("  original-bindings.o is still generated here; only the .late unit is reused")
+
+    # Members the kernel link needs but the manifest does not list: the probe generates them
+    # per configuration, and the reference archive carries them alongside the driver.
+    for extra in ("ErhaiGpuInputsProbe.o", "ErhaiGpuFirmware.o"):
+        candidate = (args.prebuilt_dir or Path()) / extra
+        if candidate.is_file() and not any(obj.name == extra for obj in objects):
+            shutil.copy2(candidate, args.out.parent / extra)
+            objects.append(args.out.parent / extra)
+            print(f"  added {extra} from {candidate}")
+
+    # These three symbols are also supplied by objects that are linked next to the archive
+    # (libErhaiUsbArmCpu.a carries ArmSmmu4K.o, and NativeAdrenoSha256.o is linked on its own),
+    # so the archive's copies must be renamed or the link reports duplicates. The probe build
+    # does the same for its support symbols.
+    renames = {
+        "ArmSmmu4K.kit.o": [("_ArmSmmu4KBuild", "_ErhaiA830ArmSmmu4KBuild"),
+                            ("_ArmSmmu4KBuildUpper", "_ErhaiA830ArmSmmu4KBuildUpper")],
+        "NativeAdrenoSha256.o": [("__ZN18NativeAdrenoSha2564hashEPKhmPh", "_ErhaiA830Sha256hash")],
+    }
+    objcopy = os.environ.get("ERHAI_LLVM_BIN_OBJCOPY") or "llvm-objcopy"
+    for obj in list(objects):
+        if obj.name not in renames:
+            continue
+        flags = [flag for old, new in renames[obj.name] for flag in ("--redefine-sym", f"{old}={new}")]
+        renamed = obj.with_suffix(".renamed.o")
+        subprocess.run([objcopy, *flags, str(obj), str(renamed)], check=True)
+        objects[objects.index(obj)] = renamed
+        print(f"  isolated {', '.join(old for old, _ in renames[obj.name])} in {obj.name}")
 
     if args.prebuilt_dir:
         replaced = []

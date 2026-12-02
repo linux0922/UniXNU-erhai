@@ -139,22 +139,24 @@ units (`ErhaiWifi` 38 symbols, `ErhaiPcie` 20, `ErhaiQmpV7` 8). **Not booted** â
 verification gap. Two inputs still come from outside the repository: the A830 archive (`libErhaiS9Metal639.a`, must be
 the one matching the sources) and the display archive.
 
-### What blocks a from-source archive, precisely
+### A830 archive: assembled, and it links
 
-Two symbols have no definition in any tree on this machine:
+`scripts/dev/build-a830-archive.py` (also `tools/build a830`) produces a complete archive: 49 members compiled from
+`drivers/Adreno830` plus the board tree's `AdrenoPM4` kit and the UniXNU `ArmSmmu4K` kit, `original-bindings.o`
+generated from the audited ABI plan, and four members taken from `baseline/prebuilt/` because no source for them exists
+on any tree (see that directory's README). Two symbol groups (`ArmSmmu4KBuild*`, `NativeAdrenoSha256::hash`) are
+renamed inside the archive, because `libErhaiUsbArmCpu.a` and the standalone `NativeAdrenoSha256.o` provide them too.
 
-| symbol | referenced by | found in |
-| --- | --- | --- |
-| `NativeAdrenoMemory::importSurface(IOMemoryDescriptor*, unsigned long, unsigned int)` | `Adreno830Start.o` | only inside the reference archive's `NativeAdrenoMemory.o` |
-| `erhai_metal_ram_result(char*, unsigned)` | `ErhaiGpuInputsProbe.o` | not defined by any archive member |
+Verified end to end from a clean copy:
 
-`NativeAdrenoMemory.cpp` here is dated 2026-11-05 and predates the call; the prebuilt member was compiled from a newer
-source that is not in `drivers/`, not in the board tree, not in the UniXNU checkout and not in the old
-`erhai-adreno830-src` snapshot. `scripts/dev/build-a830-archive.py --prebuilt-dir` can substitute such members so the
-rest of the archive is still compiled from source, but that does not remove the dependency â€” it names it.
+```
+archive  4,529,520 B  53 members
+kernel                b4fdfa44639a2402ea374037abc1a14cb1f5929259d09d4fe9f9f89a18770e2c
+inputs                e0388ec3dcf5ae73b560f040deb495ee019e44b156bbf89b6dda7d553ddc10e5
+```
 
-Recovering that file (a backup, another machine, or a fork) is the only way to close this. Reimplementing a memory-mapping
-method from disassembly without a device to test it would be guessing, so it has not been attempted.
+The image built from it has **not been booted**. What is proven: the archive no longer has to come from the
+maintainer's workspace, and the four exceptions are named, hashed and replaceable.
 
 ## End-to-end result (2026-12-02)
 
