@@ -205,8 +205,14 @@ The backup's `metal-publish.ngpu` and `metal-owner-trust.bundle` are the same *k
 to the ones inside the current baseline (12,056,888 vs 12,060,592; same size but different trust bundle content), so
 they cannot be dropped in as-is.
 
-Still missing for assembly from parts: a FAT32 writer (the current `tools/fatimg.py` can only replace files inside an
-existing volume), and a Linux path for the addon, which is built on macOS.
+`scripts/dev/assemble-container.py` now assembles a container from parts: it keeps the donor's volume structure and
+long-name entries, rewrites whichever payloads are supplied, and verifies each round trip before writing. Reassembling
+the baseline from its own six payloads reproduces every payload hash exactly (`565074c9…`, `9004cf38…`, `1b98de7e…`,
+`07bb53e6…`, `57c3b3a6…`, `d9f66a9b…`) and the same prefix and DTB; the image is 12 KB smaller because the FAT
+allocation differs. That image has **not been booted**.
+
+What assembly still cannot do is produce the parts themselves: the UEFI prefix needs an EDK2 build, the GPU addon is
+signed on macOS, and the trust cache needs the owner key.
 
 ## End-to-end result (2026-12-02)
 
