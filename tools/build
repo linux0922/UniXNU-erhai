@@ -45,13 +45,18 @@ def stage_doctor(args):
                  str(args.display_archive) if args.display_archive else "--display-archive <a>"))
     rows.append(("A830 archive", bool(args.a830_home and (Path(args.a830_home) / "libErhaiS9Metal639.a").exists()),
                  str(args.a830_home) if args.a830_home else "--a830-home <dir>"))
+    prebuilt = REPO / "baseline/prebuilt"
+    members = len(list(prebuilt.glob("*.o"))) if prebuilt.is_dir() else 0
+    rows.append(("prebuilt members", members > 0, f"{members} in baseline/prebuilt"))
+    unixnu = Path(args.unixnu or (Path.home() / "UniXNU"))
+    rows.append(("UniXNU kits", (unixnu / "kits/ArmSmmu4K").is_dir(), str(unixnu)))
 
     width = max(len(name) for name, _, _ in rows)
     for name, ok, detail in rows:
         print(f"  {'ok  ' if ok else 'MISS'} {name:<{width}}  {detail}")
-    print("\nNot reproducible from this repository yet: the A830 archive, the display archive and the base image")
-    print("container. Everything they contain is source here, but building them needs inputs and steps the")
-    print("maintainer's workspace still supplies. See docs/BUILD.md.")
+    print("\nStill inputs rather than source: the display archive (needs a kernelcache from an IPSW) and the base")
+    print("container (needs an EDK2 build for the prefix and a macOS-signed GPU addon). The A830 archive is built")
+    print("here, minus the four members in baseline/prebuilt. See docs/BUILD.md.")
     return 0
 
 
@@ -77,6 +82,16 @@ def stage_a830(args):
                "--out", args.a830_out]
     for kit in kits:
         command += ["--kits", kit]
+    return run(command)
+
+
+def stage_verify(args):
+    if not args.image:
+        print("verify needs an image: tools/build verify out/erhai.img [--against baseline.img]", file=sys.stderr)
+        return 2
+    command = [PY, "tools/verify-build", args.image]
+    if args.against:
+        command += ["--against", args.against]
     return run(command)
 
 
@@ -106,7 +121,14 @@ def stage_image(args):
     if not args.display_archive or not args.reader:
         print("--display-archive and --reader are required (see docs/BUILD.md)", file=sys.stderr)
         return 2
-    return run(command)
+    code = run(command)
+    if code:
+        return code
+    print("\nverify")
+    check = [PY, "tools/verify-build", args.out]
+    if args.against:
+        check += ["--against", args.against]
+    return run(check)
 
 
 def stage_all(args):
@@ -125,6 +147,7 @@ STAGES = {
     "tree": stage_tree,
     "a830": stage_a830,
     "container": stage_container,
+    "verify": stage_verify,
     "image": stage_image,
     "all": stage_all,
 }
@@ -143,6 +166,8 @@ def main():
     parser.add_argument("--inputs", help="A830 inputs directory (default: ~/erhai-a830-s0/inputs)")
     parser.add_argument("--unixnu", help="UniXNU checkout that carries the SMMU kit (default: ~/UniXNU)")
     parser.add_argument("--a830-out", default="work/a830/libErhaiS9Metal639.a")
+    parser.add_argument("--image", help="image for the verify stage")
+    parser.add_argument("--against", help="image accepted on hardware, for comparison")
     parser.add_argument("--donor", help="boot image whose volume structure the container keeps")
     parser.add_argument("--kernel", help="kernel payload for the container stage")
     parser.add_argument("--adt", help="ADT payload")

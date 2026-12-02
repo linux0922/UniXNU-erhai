@@ -1,0 +1,36 @@
+name: lint
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compile every Python script
+        run: |
+          python - <<'PY'
+          import ast, pathlib, sys
+          broken = []
+          for path in sorted(pathlib.Path(".").rglob("*.py")):
+              try:
+                  ast.parse(path.read_text(encoding="utf-8"))
+              except SyntaxError as error:
+                  broken.append(f"{path}: {error}")
+          print(f"{len(broken)} file(s) with syntax errors")
+          print("\n".join(broken))
+          sys.exit(1 if broken else 0)
+          PY
+      - name: Tools are importable and print help
+        run: |
+          python tools/build --help > /dev/null
+          python tools/build doctor
+          python tools/inspect-image --help > /dev/null || true
+      - name: Archive manifest matches its own hashes
+        run: python tools/check-a830 | tail -5

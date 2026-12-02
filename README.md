@@ -32,6 +32,15 @@ tools/build image --base <镜像> \
 
 装好镜像后的启动、判据与失败处理见 [docs/INSTALL.md](docs/INSTALL.md)；每个阶段缺什么，`tools/build doctor` 会直接列出来，不会假装能编。
 
+现在能一条命令做完的：
+
+| 命令 | 产出 |
+| --- | --- |
+| `tools/build a830` | `libErhaiS9Metal639.a`（49 个成员现编，4 个来自 `baseline/prebuilt/`） |
+| `tools/build container` | 从零件组装启动镜像，保留 donor 的卷结构 |
+| `tools/build image` | 编译内核、打包镜像，并自动跑一次离线判定 |
+| `tools/verify-build IMG --against 基线` | 零件、DTB、启动参数、内核符号四项检查 |
+
 ## 为什么没有预编译镜像
 
 iPadOS 的系统卷与 Apple 组件只能由使用者从 Apple 获取；内核同时包含不同许可的代码，合并产物不宜再分发。构建过程本身是自动的，`tools/build` 就是入口。
