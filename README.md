@@ -30,7 +30,7 @@ tools/build image --base <镜像> \
 | 内核 | ✅ 一条命令 | 从 `drivers/` 编译 A830 驱动、Wi-Fi/PCIe 平台层，重链并预链接 |
 | 输入拉取 | ✅ | 按 `baseline/PIN` 取基线树与 Pagani 参考，带 `inputs` 指纹 |
 | 系统卷 | ✅ | `scripts/prepare-gpu-ufs.py` 从你自己的 IPSW 生成 |
-| 镜像容器 | ⚠️ 需自备 | 带 GPU addon 与信任清单的 base 镜像目前仍由维护者工作区提供 |
+| 镜像容器 | ⚠️ 需自备 | UEFI 前缀的输入已齐、DTB 可复现，但 `stuart_update` 拉取 `Mu-Basetools`/`mu_nasm` 在本机未完成；带 addon 与信任清单的 base 镜像仍来自维护者工作区 |
 | A830 归档 | ✅ 一条命令 | `tools/build a830` 从源码编 49 个成员，4 个无源码的成员放在 `baseline/prebuilt/` 并注明来源 |
 | 显示归档 | ✅ 一条命令 | `tools/build display` 从仓库源码编 3 个成员，ABI 绑定取自准备树里的审计产物 |
 | Metal 插件 | ⚠️ 需 macOS | addon 需要 iPhoneOS SDK 签名 |

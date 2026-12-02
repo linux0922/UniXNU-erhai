@@ -51,21 +51,37 @@ replacement is read back from the new volume and hash-checked before the image i
 
 ## Building the UEFI prefix
 
-`scripts/build-erhai-uefi.py` stages the Erhai platform package (from `patches/uefi-*.patch`, the UniXNU checkout and
-the DarwinBoot tree) into an EDK2 checkout and runs its `build_uefi.py -d erhai -m 0 -r DEBUG`, expecting a firmware
-volume of `0x2a8000` bytes starting with `_FVH`. That volume becomes the image's 2,785,760-byte prefix.
+The prefix is the 2,785,760-byte firmware volume at the start of the image. `scripts/build-erhai-uefi.py` stages the
+Erhai platform package (from `patches/uefi-*.patch`, the UniXNU checkout and the DarwinBoot tree) into an EDK2 checkout
+and runs `build_uefi.py -d erhai -m 0 -r DEBUG`, expecting a volume of `0x2a8000` bytes starting with `_FVH`.
 
-What the build needs, checked on this host:
+What the inputs look like on this host, all verified:
 
-| requirement | state |
-| --- | --- |
-| EDK2 checkout with `build_uefi.py` (Silicium tree) | present at `F:/erhai/uefi-sheng` |
-| `aarch64-linux-gnu-gcc`, `objcopy`, `clang` | present |
-| Python deps of `build_uefi.py` (`coloredlogs`, …) | **missing**, and the distro blocks `pip install` (PEP 668) — use a venv |
-| UniXNU + DarwinBoot checkouts, board DTB, iomemorr file | not assembled yet |
+| input | requirement | state |
+| --- | --- | --- |
+| EDK2 checkout | `66421cb7…` (Silicium tree) | present and at that revision |
+| UniXNU checkout | `c1ecc5b7…` | present and at that revision |
+| DarwinBoot | commit `85332b31…` | the repository has it, but the worktree sits on `3c75734`; clone and check out the pin |
+| DTB | sha256 `9201ea6c…` | reproduced exactly by `prepare-erhai-dtb.py --setup-boot <setup-boot.img>` |
+| iomem dump | `0x8c0000000–0x9c0000000` must be System RAM | `…/diagnostics-c35/desktop/iomem.txt` satisfies it (`8c0000000-affffffff : System RAM`) |
+| `Binaries/erhai` | 46 stock DXE modules | `prepare-erhai-uefi-drivers.py --stock-uefi <uefi_a.img> --pagani-binaries <uefi>/Binaries/pagani` |
 
-So the prefix is the next part that can plausibly be built on Linux, but it is a four-input staging job before the
-first compile. Until then `tools/build container --prefix <fd>` can swap a prefix built elsewhere.
+Two traps worth knowing:
+
+- **Build from a clone, not the working tree.** `apply_patch` skips a patch that is already applied only when the
+  reverse check passes; a tree where `BootShim.S` has moved on after the patch makes `git apply --check` fail with
+  "already exists in working directory". A fresh `git clone` at the pinned revision applies cleanly. Submodules are
+  not initialised by the clone; symlinking them back to a checkout that has them works once
+  `git config --global --add safe.directory "*"` is set, because git otherwise refuses a repo owned by another user.
+- **Linux needs more than a compiler.** `pip install -r pip-requirements.txt` into a venv (`coloredlogs`,
+  `edk2-pytool-extensions`, `edk2-pytool-library`, `regex`, `pefile`), `apt install nasm`, and a compiled
+  `BaseTools` (`make -C Mu_Basecore/BaseTools/Source/C`) with `EDK_TOOLS_PATH` pointing at it. Without
+  `EDK_TOOLS_PATH` the build dies in `populate_conf_dir` with a `NoneType` path, which says nothing about the cause.
+
+**Where it stops here:** `stuart_update` has to fetch two external dependencies — `Mu-Basetools` (a GitHub release
+tarball) and `mu_nasm` — and that download did not finish within 15 minutes on this host. Until it does, the prefix is
+the one part of the image that is not built from source in this environment. The release URL answers `200`, so this is
+a transfer problem, not a missing artifact.
 
 ## Quick start
 

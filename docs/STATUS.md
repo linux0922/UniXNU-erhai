@@ -163,6 +163,9 @@ A kernel built against the from-source display archive links, packages and passe
   that boot was confirmed by using the device.
 - **Wi-Fi has no working power path.** Nine rails readable, two enable bits zero, no PMIC/NoC writes, link training
   never started.
+- **The UEFI prefix is not built here yet.** Every input for it is present and the DTB reproduces bit-exactly, but
+  `stuart_update` has to fetch `Mu-Basetools` and `mu_nasm` from a GitHub release and that transfer did not finish in
+  15 minutes. The base container therefore still comes from the maintainer's workspace.
 - **Two behaviours are only testable on hardware.** The 20 s boot-protection window in the backlight guard, and the
   frame-held-by-presenter case above, cannot be exercised by any check in this repository.
 
