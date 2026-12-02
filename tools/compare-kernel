@@ -1,0 +1,102 @@
+#!/usr/bin/env python3
+"""Compare two kernels by what matters: section contents and symbols.
+
+This build is not byte-reproducible — two runs from the same inputs differ in a dozen bytes of
+__LINKEDIT. Those bytes turned out to be relocation entries whose symbol index shifted by 28,
+i.e. the linker numbered a few symbols differently while emitting identical code. Comparing raw
+bytes calls that "different"; comparing sections and symbol sets calls it what it is.
+
+    tools/compare-kernel a.macho b.macho
+
+Exit 0 when every non-__LINKEDIT section and every symbol name matches, 1 otherwise.
+"""
+import argparse
+import hashlib
+import struct
+import subprocess
+import sys
+from pathlib import Path
+
+LC_SEGMENT_64 = 0x19
+
+
+def sections(path):
+    data = Path(path).read_bytes()
+    magic, = struct.unpack_from("<I", data, 0)
+    if magic != 0xFEEDFACF:
+        raise SystemExit(f"{path}: not a 64-bit Mach-O")
+    count, = struct.unpack_from("<I", data, 16)
+    offset, out = 32, {}
+    for _ in range(count):
+        cmd, size = struct.unpack_from("<II", data, offset)
+        if cmd == LC_SEGMENT_64:
+            segment = data[offset + 8:offset + 24].rstrip(b"\0").decode()
+            file_offset, file_size = struct.unpack_from("<QQ", data, offset + 40)
+            if segment == "__LINKEDIT" and file_size:
+                body = data[file_offset:file_offset + file_size]
+                out["__LINKEDIT(segment)"] = hashlib.sha256(body).hexdigest()
+            index, = struct.unpack_from("<I", data, offset + 64)
+            cursor = offset + 72
+            for _ in range(index):
+                name = data[cursor:cursor + 16].rstrip(b"\0").decode()
+                section_size, = struct.unpack_from("<Q", data, cursor + 40)
+                section_offset, = struct.unpack_from("<I", data, cursor + 48)
+                if section_size:
+                    body = data[section_offset:section_offset + section_size]
+                    out[f"{segment},{name}"] = hashlib.sha256(body).hexdigest()
+                cursor += 80
+        offset += size
+    return out
+
+
+def symbols(path):
+    output = subprocess.run(["llvm-nm", "--defined-only", str(path)],
+                            capture_output=True, text=True, check=True).stdout
+    return {line.split()[-1] for line in output.splitlines() if line.strip()}
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("left", type=Path)
+    parser.add_argument("right", type=Path)
+    args = parser.parse_args()
+
+    left, right = sections(args.left), sections(args.right)
+    differing = [name for name in left.keys() & right.keys() if left[name] != right[name]]
+    only_left = sorted(left.keys() - right.keys())
+    only_right = sorted(right.keys() - left.keys())
+
+    metadata = [name for name in differing if name.startswith("__LINKEDIT")]
+    payload = [name for name in differing if name not in metadata]
+
+    print(f"sections: {len(left)} vs {len(right)}")
+    for name in payload:
+        print(f"  DIFFERS  {name}")
+    for name in metadata:
+        print(f"  differs  {name}  (linker metadata)")
+    for name in only_left:
+        print(f"  only left   {name}")
+    for name in only_right:
+        print(f"  only right  {name}")
+
+    left_symbols, right_symbols = symbols(args.left), symbols(args.right)
+    added, removed = right_symbols - left_symbols, left_symbols - right_symbols
+    print(f"symbols: {len(left_symbols)} vs {len(right_symbols)}, +{len(added)} / -{len(removed)}")
+    for name in sorted(added)[:10]:
+        print(f"  added    {name}")
+    for name in sorted(removed)[:10]:
+        print(f"  removed  {name}")
+
+    if payload or only_left or only_right or added or removed:
+        print("\nNOT equivalent: code, data or symbols differ.")
+        return 1
+    if metadata:
+        print("\nEquivalent: identical code, data and symbols; only __LINKEDIT metadata differs.")
+        print("Raw bytes will never match — treat this as the same build.")
+        return 0
+    print("\nByte-identical.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

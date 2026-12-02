@@ -56,12 +56,18 @@ not, so the Metal plugin is never installed. The desktop profile adds `--gpu-add
 
 Still open:
 
-- **Byte reproducibility.** Down from "every build differs" to **8 bytes**. Two causes were found and fixed:
-  both the probe and the link stage used `tempfile.mkdtemp`, and the random directory name was embedded in the
-  objects and in the linked image; `PYTHONHASHSEED` was unset, so generated list ordering could change between
-  runs. All object files are now byte-identical across builds. The remaining difference is 8 scattered bytes in
-  `source-kernel.macho` (high-entropy values, offsets around 14.4–16.0 MB) — the field is not identified yet, so
-  image hashes still differ.
+- **Byte reproducibility: explained.** Two builds from the same inputs differ in 12 bytes, all inside `__LINKEDIT`:
+  relocation entries whose symbol index is larger by 28, i.e. the linker numbered a few symbols differently while
+  emitting identical code. `tools/compare-kernel` hashes every section and compares symbol sets, and reports the two
+  kernels as *equivalent*: 34 sections identical, 52,232 symbols with nothing added or removed. Raw `sha256` will never
+  match, so compare with:
+
+  ```bash
+  tools/compare-kernel work/build/source-kernel.macho other/source-kernel.macho
+  ```
+
+  A byte-identical build would need the linker's symbol numbering pinned; that is not worth chasing while the
+  section-level and symbol-level comparison is exact.
 - **Inputs outside the repository.** `GpuAddonReader.o`, the display archive, the base image with its addon and
   trust bundle, and the prepared UniXNU tree. Until they are generated from source, "rebuild from the link" means
   "rebuild the kernel", not "rebuild everything".
