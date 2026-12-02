@@ -21,6 +21,12 @@ the same fragments (also for `Adreno830Start.cpp`) instead of shipping a compile
 made the gap visible: 44 of 51 shared members were interface-identical, and the archive's start unit was missing ten
 functions the vendor member had.
 
+**The archive's duplicate RPMh copy is isolated, like the vendor's.** The tree's RPMh unit is linked next to the
+archive, so the archive's own copy is renamed with the `_ErhaiA830` prefix — 26 symbols, definitions and references.
+The kernel then carries both, 22 prefixed and 28 plain, which is what the vendor image that reached the desktop
+carries. `tools/compare-archive` now compares prefixed names as the names they isolate, so the remaining differences
+are real ones: 49 of 51 shared members identical, 2 with source drift.
+
 **The kernel builds from a fresh clone again.** Three separate gaps had to be closed: `--erhai-buttons` was never
 passed, the PCIe/Wi-Fi platform units were not compiled, and even when compiled they were not copied into the archive.
 

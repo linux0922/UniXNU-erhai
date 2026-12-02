@@ -31,6 +31,7 @@ import tempfile
 from pathlib import Path
 
 GLOBAL_TYPES = set("ABCDGNRSTUVWZ")
+ISOLATION = "_ErhaiA830"
 
 
 def tool(name):
@@ -65,6 +66,17 @@ def extract(ar, archive, member, directory, label):
     path = side / member
     path.write_bytes(out.stdout)
     return path
+
+
+def normalise(names):
+    """Map an isolation-renamed symbol back to the name it isolates.
+
+    Both this repository and the vendor archive rename a duplicate definition with the ErhaiA830
+    prefix (`_Sm8750BcmCommand` -> `_ErhaiA830Sm8750BcmCommand`). Without this, every isolated copy
+    looks like "one symbol gained, one lost" and hides the differences that mean something.
+    """
+    stripped = {name.replace(ISOLATION, "_", 1) for name in names}
+    return stripped, len(names) - len(stripped)
 
 
 def symbols(nm, path):
@@ -117,6 +129,7 @@ def main():
           f"only in reference {len(only_ref)}   renamed {len(renames)}")
 
     identical, locals_only, global_diff = [], [], []
+    isolated_total = 0
     with tempfile.TemporaryDirectory() as directory:
         for name in shared:
             mine = extract(ar, args.ours, name, directory, "ours")
@@ -128,9 +141,14 @@ def main():
             if a is None or b is None:
                 global_diff.append((name, ["no symbol table"], [], [], []))
                 continue
-            gained = sorted(a[0] - b[0])
-            lost = sorted(b[0] - a[0])
-            needs = sorted(a[2] - b[2])
+            a_globals, a_isolated = normalise(a[0])
+            b_globals, b_isolated = normalise(b[0])
+            a_needs, _ = normalise(a[2])
+            b_needs, _ = normalise(b[2])
+            isolated_total += a_isolated + b_isolated
+            gained = sorted(a_globals - b_globals)
+            lost = sorted(b_globals - a_globals)
+            needs = sorted(a_needs - b_needs)
             if gained or lost or needs:
                 global_diff.append((name, [], gained, lost, needs))
             elif a[1] != b[1]:
@@ -139,6 +157,8 @@ def main():
                 identical.append(name)
 
     print("\nshared members")
+    if isolated_total:
+        print(f"  {isolated_total} symbol(s) carry the {ISOLATION} isolation prefix (compared as the names they isolate)")
     print(f"  identical                {len(identical)}")
     print(f"  locals only (harmless)   {len(locals_only)}")
     for name in locals_only:

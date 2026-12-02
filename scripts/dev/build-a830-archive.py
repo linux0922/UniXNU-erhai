@@ -60,6 +60,8 @@ def main():
     parser.add_argument("--adreno-metal", type=Path, help="drivers/AdrenoMetal from the tree (default: <tree>/drivers/AdrenoMetal)")
     parser.add_argument("--accelerator-object", type=Path,
                         help="fallback NativeAdrenoAccelerator.late.o when llvm-objcopy cannot stage it")
+    parser.add_argument("--no-isolate-rpmh", action="store_true",
+                        help="keep the archive's RPMh symbols unprefixed (they then collide with a second RPMh unit)")
     parser.add_argument("--no-compose", dest="compose", action="store_false",
                         help="compile Adreno830Start/NativeAdrenoMemory exactly as they are on disk")
     parser.add_argument("--prebuilt-dir", type=Path, default=REPO / "baseline/prebuilt",
@@ -208,17 +210,57 @@ def main():
     renames = {
         "ArmSmmu4K.kit.o": [("_ArmSmmu4KBuild", "_ErhaiA830ArmSmmu4KBuild"),
                             ("_ArmSmmu4KBuildUpper", "_ErhaiA830ArmSmmu4KBuildUpper")],
-        "NativeAdrenoSha256.o": [("__ZN18NativeAdrenoSha2564hashEPKhmPh", "_ErhaiA830Sha256hash")],
+        # Same rule as every other isolation rename: prefix, then the original name minus its
+        # leading underscore. The vendor archive uses this form, so the names line up.
+        "NativeAdrenoSha256.o": [("__ZN18NativeAdrenoSha2564hashEPKhmPh",
+                                  "_ErhaiA830_ZN18NativeAdrenoSha2564hashEPKhmPh")],
     }
     objcopy = os.environ.get("ERHAI_LLVM_BIN_OBJCOPY") or "llvm-objcopy"
     for obj in list(objects):
         if obj.name not in renames:
             continue
         flags = [flag for old, new in renames[obj.name] for flag in ("--redefine-sym", f"{old}={new}")]
-        renamed = obj.with_suffix(".renamed.o")
-        subprocess.run([objcopy, *flags, str(obj), str(renamed)], check=True)
-        objects[objects.index(obj)] = renamed
+        # Rewrite in place: the member keeps its name, only the symbols move. The vendor archive does
+        # the same, so a member list stays comparable between the two.
+        temporary = obj.with_name(obj.name + ".tmp")
+        subprocess.run([objcopy, *flags, str(obj), str(temporary)], check=True)
+        os.replace(temporary, obj)
         print(f"  isolated {', '.join(old for old, _ in renames[obj.name])} in {obj.name}")
+
+    # The vendor archive keeps its own RPMh copy under an ErhaiA830 prefix, and the kernel image that
+    # booted to the desktop carries both that copy (22 symbols) and the tree's plain one. Doing the
+    # same here makes this archive self-contained: nothing in it can collide with an RPMh unit linked
+    # beside it, and every member that calls RPMh resolves inside the archive. Renaming only the
+    # definitions would leave the callers pointing at names that no longer exist, so every member
+    # that mentions one of these symbols is rewritten, references included.
+    rpmh_member = args.out.parent / "Sm8750Rpmh.platform.o"
+    if rpmh_member.is_file() and not args.no_isolate_rpmh:
+        nm_tool = objcopy.replace("objcopy", "nm")
+        defined = subprocess.run([nm_tool, "--defined-only", str(rpmh_member)],
+                                 capture_output=True, text=True)
+        if defined.returncode:
+            raise SystemExit(f"cannot read {rpmh_member}: {defined.stderr.strip()}")
+        rpmh = {}
+        for line in defined.stdout.splitlines():
+            parts = line.split()
+            if len(parts) >= 3 and parts[2].startswith("_Sm8750"):
+                rpmh[parts[2]] = "_ErhaiA830" + parts[2][1:]
+        if rpmh:
+            touched = 0
+            for obj in list(objects):
+                listing = subprocess.run([nm_tool, str(obj)], capture_output=True, text=True)
+                if listing.returncode:
+                    continue
+                present = {line.split()[-1] for line in listing.stdout.splitlines() if line.split()}
+                pairs = [(old, new) for old, new in rpmh.items() if old in present]
+                if not pairs:
+                    continue
+                flags = [flag for old, new in pairs for flag in ("--redefine-sym", f"{old}={new}")]
+                temporary = obj.with_name(obj.name + ".tmp")
+                subprocess.run([objcopy, *flags, str(obj), str(temporary)], check=True)
+                os.replace(temporary, obj)
+                touched += 1
+            print(f"  isolated {len(rpmh)} RPMh symbol(s) across {touched} member(s)")
 
     if args.prebuilt_dir:
         replaced = []

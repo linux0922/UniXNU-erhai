@@ -32,7 +32,8 @@ tools/compare-archive work/a830/libErhaiS9Metal639.a <vendor>/libErhaiS9Metal639
 
 Classifies every shared member as identical, `locals` (same globals, different static names — inlining moved) or
 `globals` (a symbol defined or needed on one side only). Only the last kind fails: it is a real interface difference
-the linker will act on. `--verbose` lists the symbols.
+the linker will act on. `--verbose` lists the symbols. Symbols carrying the `_ErhaiA830` isolation prefix are compared
+as the names they isolate, because both this build and the vendor archive rename duplicate definitions that way.
 
 This is the check that explains "the build works but the driver behaves differently": an archive member compiled
 without the driver build's fragments links fine and is missing functions.

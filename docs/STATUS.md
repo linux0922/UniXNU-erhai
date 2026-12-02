@@ -82,32 +82,40 @@ archive's `Adreno830Start.o` was missing ten global symbols the vendor member ha
 `erhai_gpu_frame_probe`, `erhai_gpu_s9_readback` and friends. Composing the fragments recovered six of them; the
 remaining four are gated behind the S9/trial defines that the kernel build passes and the archive build does not.
 
-Two symbol groups (`ArmSmmu4KBuild*`, `NativeAdrenoSha256::hash`) are renamed inside the archive because
-`libErhaiUsbArmCpu.a` and the standalone `NativeAdrenoSha256.o` supply them as well; without that, the link reports
-duplicates. The vendor archive uses the same `ErhaiA830` prefix, so this matches its convention rather than inventing
-one.
+Symbols that would otherwise collide with a unit linked beside the archive are renamed inside it (`_ErhaiA830` plus the
+original name minus its leading underscore); the section below lists them. The vendor archive uses the same prefix, so
+this matches its convention rather than inventing one.
 
 ### How close the rebuilt archive is
 
 `tools/compare-archive work/a830/libErhaiS9Metal639.a <vendor>/libErhaiS9Metal639.a` compares interfaces, not bytes:
 
 ```
-shared 51   only in ours 0   only in reference 1 (UfsCheckpointUnavailable.o)   renamed 2
-  identical                44
-  locals only (harmless)    1   ArmSmmu4KLive.kit.o
-  global interface differs  6
+shared 51   only in ours 0   only in reference 1 (UfsCheckpointUnavailable.o)
+  identical                49
+  locals only (harmless)    2   ArmSmmu4KLive.kit.o, Sm8750Rpmh.platform.o
+  global interface differs  2
 ```
 
 | member | difference | cause |
 | --- | --- | --- |
-| `Sm8750Rpmh.platform.o` | 22 globals: `_Sm8750*` here, `_ErhaiA830Sm8750*` there | the vendor archive isolates its RPMh copy so it can sit next to the tree's; this archive does not rename them |
-| `Adreno830Start.o` | 3 globals only here (`erhai_wifi_cold_status`, `erhai_wifi_rail_vote`, `erhai_wifi_sn4_tcs`), 4 only there (`present_arm_trial`, `present_trial_status`, `s9_client_banner`, `s9_readback`) | this source is newer on the Wi-Fi side, older on the S9 side; the last four are behind defines the archive build does not pass |
-| `A830Gmu.o`, `A830Votes.o` | need 2 `_Sm8750Rpmh*` each that the vendor member does not | same RPMh naming |
+| `Adreno830Start.o` | 3 globals only here (`erhai_wifi_cold_status`, `erhai_wifi_rail_vote`, `erhai_wifi_sn4_tcs`), 4 only there (`present_arm_trial`, `present_trial_status`, `s9_client_banner`, `s9_readback`), and it needs four symbols the vendor member does not (`ErhaiWifi*`, one plain RPMh call) | this source is newer on the Wi-Fi side and older on the S9 side; the four S9 names sit behind defines the archive build does not pass |
 | `NativeAdrenoPublish.o` | 2 globals only there (`erhai_s9_backboard_gpu`, `_first_error`) | the vendor member was built from newer source |
-| `NativeAdrenoFirmware.o` | needs 1 symbol the vendor member does not | source drift |
 
-Everything else — 44 members — is symbol-for-symbol identical, so "rebuilt from source" now means the same interfaces
-for all but six members, each with a named cause. `UfsCheckpointUnavailable.o` is a 528-byte stub for
+Everything else — 49 of 51 shared members — is symbol-for-symbol identical, so "rebuilt from source" now means the same
+interface everywhere except two members whose sources genuinely differ from the vendor snapshot.
+
+Three symbol groups are renamed inside the archive with the vendor's own convention (`_ErhaiA830` plus the original
+name minus its leading underscore):
+
+| group | why |
+| --- | --- |
+| `ArmSmmu4KBuild*` | `libErhaiUsbArmCpu.a` supplies them too |
+| `NativeAdrenoSha256::hash` | the standalone `NativeAdrenoSha256.o` supplies it too |
+| 26 `Sm8750*` RPMh symbols | the tree's RPMh unit is linked next to the archive; without the prefix both copies define the same names |
+
+The kernel built this way carries **both** copies — 22 prefixed and 28 plain RPMh symbols — which is exactly what the
+vendor image that booted to the desktop carries. `UfsCheckpointUnavailable.o` is a 528-byte stub for
 `erhai_ufs_checkpoint`; this repository does not need it because `build-erhai-smp8-s9.sh` emits the stub itself at link
 time.
 
