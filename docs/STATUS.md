@@ -99,7 +99,14 @@ timeout, SN4 vote ownership unresolved, no PMIC/NoC writes, link training never 
 - `NativeAdrenoAccelerator.late.o` is the one member still reused from the reference: staging it needs
   `llvm-objcopy --globalize-symbol`, which the Linux LLVM 18 build does not support for Mach-O.
 
-Linking a kernel against this archive **fails**, and the linker prints no diagnostic — so the cause is not yet known.
+Linking a kernel against it exposed the real blocker, and it is not in the link line: the archive's
+`NativeAdrenoMemory.o` defines `NativeAdrenoMemory::importSurface(IOMemoryDescriptor*, unsigned long, unsigned int)`,
+and **no source on this machine does**. `Adreno830Start.cpp` calls it, `NativeAdrenoMemory.cpp` (2026-11-05) does not
+define it, and grepping the board tree, the UniXNU checkout and the old driver snapshot finds nothing. The prebuilt
+member was compiled from a newer source that no longer exists anywhere in these trees, which is why every build so far
+silently relied on that object.
+
+Until that source is recovered, a from-source archive is impossible by definition, not by effort.
 Until that is explained, `tools/check-a830` remains the only trustworthy statement about an archive: use the reference
 `libErhaiS9Metal639.a` for builds, and the rebuilt one only for experiments.
 

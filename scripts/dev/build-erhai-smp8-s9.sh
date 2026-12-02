@@ -80,7 +80,8 @@ for option in "${@:2}"; do
         probe_options=()
         if [[ ${ERHAI_DPU_PROBE:-0} == 1 ]]; then probe_options+=(--dpu-probe); fi
         probe_objects=(Adreno830Start.o NativeAdrenoPublish.o A830SelfTest.o Sm8750Rpmh.platform.o
-                       ErhaiWifi.wifi.o ErhaiWifiMmio.wifi.o ErhaiPcie.wifi.o ErhaiPcieGcc.wifi.o ErhaiQmpV7.wifi.o)
+                       ErhaiWifi.wifi.o ErhaiWifiMmio.wifi.o ErhaiPcie.wifi.o ErhaiPcieGcc.wifi.o ErhaiQmpV7.wifi.o
+                       ErhaiGpuInputsProbe.o ErhaiGpuFirmware.o)
         for option in "${@:2}"; do
             if [[ $option == --s9-color-readback ]]; then
                 probe_options+=(--s9-color-readback)
