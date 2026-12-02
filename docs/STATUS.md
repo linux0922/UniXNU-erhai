@@ -94,6 +94,9 @@ timeout, SN4 vote ownership unresolved, no PMIC/NoC writes, link training never 
 
 - 49 of 51 members compile from `drivers/Adreno830` plus the two `kits/` trees (`AdrenoPM4` and the SMMU kit that
   lives in the UniXNU checkout, not in the board tree — the board tree has a different kit with the same name);
+- the probe-built `ErhaiGpuInputsProbe.o` cannot be copied over the archive's own member: it references
+  `erhai_metal_ram_result`, which neither the probe nor the archive defines, so the link fails. That substitution was
+  tried and reverted;
 - `original-bindings.o` is generated from the audited ABI plan (three `.set` aliases) and assembles on Linux once the
   `xcrun`/SDK step is optional;
 - `NativeAdrenoAccelerator.late.o` is the one member still reused from the reference: staging it needs
