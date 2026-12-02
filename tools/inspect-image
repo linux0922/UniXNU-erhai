@@ -1,0 +1,68 @@
+#!/usr/bin/env python3
+"""Show what a boot image is made of, and where each part comes from.
+
+The base container is still an input rather than something this repository builds. That makes
+one question hard to answer from the outside: which of its six parts are ours, which are Apple's,
+and which one already exists elsewhere on disk. This prints the container's composition with
+hashes, plus a note for the parts whose provenance is known.
+
+    tools/inspect-image <image> [--compare <file> ...]
+"""
+import argparse
+import hashlib
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from fatimg import unpack, Fat
+
+KNOWN = {
+    "57c3b3a6c485a107": "GPU addon built by CI from the S9 userspace lane",
+    "1b98de7ed5842863": "owner trust bundle (erhai-21H461-metal-owner-trust.bundle)",
+}
+
+
+def walk(volume, path, depth=0):
+    for entry, size, attr in volume.tree(path):
+        name = entry.rsplit("/", 1)[-1]
+        if attr & 0x10:
+            print(f"{'  ' * depth}{name}/")
+            yield from walk(volume, entry, depth + 1)
+        else:
+            data = volume.read(entry)
+            digest = hashlib.sha256(data).hexdigest()
+            note = KNOWN.get(digest[:16], "")
+            print(f"{'  ' * depth}{name:<30}{len(data):>10}  {digest[:16]}  {note}")
+            yield entry, data
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("image", type=Path)
+    parser.add_argument("--compare", type=Path, action="append", default=[],
+                        help="another file that may be the same part (addon, dtb, adt, …)")
+    args = parser.parse_args()
+
+    raw = args.image.read_bytes()
+    prefix, fat, dtb = unpack(raw)
+    print(f"image   {args.image.name}  {len(raw)} bytes  sha256 {hashlib.sha256(raw).hexdigest()[:16]}")
+    print(f"prefix  {len(prefix)} bytes   (UEFI payload)")
+    print(f"dtb     {len(dtb)} bytes  sha256 {hashlib.sha256(dtb).hexdigest()[:16]}")
+    print(f"fat     {len(fat)} bytes")
+
+    parts = dict(walk(Fat(fat), "/"))
+    if args.compare:
+        print("\ncompare")
+        for other in args.compare:
+            blob = Path(other).read_bytes()
+            digest = hashlib.sha256(blob).hexdigest()
+            matches = [name for name, data in parts.items() if data == blob]
+            same_hash = [name for name, data in parts.items()
+                         if hashlib.sha256(data).hexdigest() == digest]
+            state = "identical" if matches else ("same bytes, another name" if same_hash else "no match")
+            print(f"  {other.name:<40} {len(blob):>10}  {state}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
