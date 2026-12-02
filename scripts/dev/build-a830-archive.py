@@ -65,6 +65,16 @@ def main():
     parser.add_argument("-j", "--jobs", type=int, default=os.cpu_count() or 4)
     args = parser.parse_args()
 
+    # The compile recipe runs with its own working directory, so a relative --out would send
+    # object files to the wrong place; make every path absolute before compiling.
+    args.out = args.out.resolve()
+    args.source = args.source.resolve()
+    args.tree = args.tree.resolve()
+    args.kits = [kit.resolve() for kit in args.kits]
+    if args.inputs:
+        args.inputs = args.inputs.resolve()
+    if args.prebuilt_dir:
+        args.prebuilt_dir = args.prebuilt_dir.resolve()
     kits = args.kits or [args.tree / "kits"]
     manifest = json.loads(MANIFEST.read_text())
     members = args.only or manifest["objects"]

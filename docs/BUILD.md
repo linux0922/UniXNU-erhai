@@ -27,7 +27,7 @@ first compile. Until then `tools/build container --prefix <fd>` can swap a prefi
 tools/build doctor        # lists what is missing, does not guess
 tools/build inputs        # pinned third-party trees (baseline + A830 reference)
 tools/build tree          # ./unixnu --prepare
-tools/build a830          # compile libErhaiS9Metal639.a from source (4 members from baseline/prebuilt)
+tools/build a830          # no arguments needed: uses ~/erhai-a830-s0 and ~/UniXNU by default
 tools/build all --base <image> …  # inputs → tree → a830 → image → verify, using --a830-source
 tools/build container     # assemble a boot image from parts, keeping a donor's volume structure
 tools/verify-build IMG --against baseline.img   # offline structural verdict: parts, arguments, symbols
