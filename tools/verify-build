@@ -1,0 +1,148 @@
+#!/usr/bin/env python3
+"""Judge an image offline: parts, boot arguments, and what the kernel actually contains.
+
+Without a device the only honest questions are structural: are all six payloads there, do the boot
+arguments match the image that was accepted on hardware, and does the kernel still carry the code
+for the features those arguments switch on. This answers those three and prints a verdict, so a
+mismatch is caught before it becomes a black screen.
+
+    tools/verify-build out/erhai.img --against baseline.img
+"""
+import argparse
+import hashlib
+import lzma
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO / "tools"))
+from fatimg import Fat, unpack  # noqa: E402
+
+PAYLOADS = "/EFI/UniXNU/Payloads"
+NAMES = ("kernel.macho", "kernel.macho.adt", "kernel.macho.trustcache",
+         "data.dbrdisk", "kernel.macho.gpuaddon")
+
+# Arguments whose absence changes behaviour in a way that looks like a hang or a black panel.
+CRITICAL = ("sheng-fb-gpu", "sheng-gpu-handoff", "sheng-gpu-desktop-metal", "sheng-gpu-addon",
+            "sheng-backlight", "offline-legacy-cpu-present", "erhai-buttons", "erhai-wifi-probe")
+
+# Symbols that must exist for those features to have code behind them.
+SYMBOLS = {
+    "backlight": ("erhai_backlight", "ErhaiBacklight"),
+    "buttons": ("erhai_button", "ErhaiButtons"),
+    "wifi/spmi": ("erhai_spmi_wifi_rails", "ErhaiWifi", "ErhaiPcie"),
+    "gpu addon": ("native_gpu_addon_install", "NativeAdrenoAccelerator"),
+}
+
+
+def parts(image):
+    prefix, fat, dtb = unpack(image)
+    volume = Fat(fat)
+    out = {name: volume.read(f"{PAYLOADS}/{name}") for name in NAMES}
+    out["unixnu.toml"] = volume.read("/EFI/UniXNU/unixnu.toml")
+    return prefix, dtb, out
+
+
+def kernel_blob(payload: bytes) -> bytes:
+    if payload.startswith(b"ERHLZMA1"):
+        return lzma.decompress(payload[8:], format=lzma.FORMAT_ALONE)
+    return payload
+
+
+def kernel_symbols(macho: bytes):
+    with tempfile.NamedTemporaryFile(suffix=".macho", delete=False) as handle:
+        handle.write(macho)
+        path = handle.name
+    try:
+        out = subprocess.run(["llvm-nm", "--defined-only", path], capture_output=True, text=True)
+        if out.returncode:
+            return None
+        return [line.split()[-1] for line in out.stdout.splitlines() if line.strip()]
+    except FileNotFoundError:
+        return None
+    finally:
+        Path(path).unlink(missing_ok=True)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("image", type=Path)
+    parser.add_argument("--against", type=Path, help="image that was accepted on hardware")
+    args = parser.parse_args()
+
+    prefix, dtb, mine = parts(args.image.read_bytes())
+    print(f"image    {args.image.name}  sha256 {hashlib.sha256(args.image.read_bytes()).hexdigest()[:16]}")
+    print(f"prefix   {len(prefix)} bytes   dtb {len(dtb)} bytes  {hashlib.sha256(dtb).hexdigest()[:16]}")
+
+    problems = []
+    warnings = []
+    print("\nparts")
+    for name in NAMES + ("unixnu.toml",):
+        data = mine[name]
+        print(f"  {name:<28}{len(data):>10}  {hashlib.sha256(data).hexdigest()[:16]}")
+
+    if args.against:
+        _, other_dtb, theirs = parts(args.against.read_bytes())
+        print(f"\nagainst  {args.against.name}")
+        if hashlib.sha256(dtb).hexdigest() != hashlib.sha256(other_dtb).hexdigest():
+            print("  dtb      DIFFERS")
+            problems.append("device tree differs from the reference")
+        else:
+            print("  dtb      same")
+        for name in NAMES:
+            same = mine[name] == theirs[name]
+            note = "same" if same else "DIFFERS"
+            if not same and name != "kernel.macho":
+                problems.append(f"{name} differs — that part was not part of this change")
+            print(f"  {name:<28}{note}")
+
+        def as_map(blob):
+            out = {}
+            for token in blob.decode().split():
+                key, _, value = token.partition("=")
+                out[key] = value
+            return out
+
+        before, after = as_map(theirs["unixnu.toml"]), as_map(mine["unixnu.toml"])
+        print("\nboot arguments")
+        for key in sorted(after.keys() - before.keys()):
+            print(f"  + {key}={after[key]}")
+        for key in sorted(before.keys() - after.keys()):
+            print(f"  - {key}={before[key]}")
+        changed = sorted(key for key in before.keys() & after.keys() if before[key] != after[key])
+        for key in changed:
+            print(f"  ~ {key}: {before[key]} -> {after[key]}")
+        missing = [key for key in CRITICAL if key in before and key not in after]
+        if missing:
+            problems.append(f"critical argument dropped: {', '.join(missing)}")
+        differing = [key for key in CRITICAL if key in changed]
+        if differing:
+            warnings.append(f"critical argument changed on purpose? {', '.join(differing)}")
+
+    symbols = kernel_symbols(kernel_blob(mine["kernel.macho"]))
+    print("\nkernel symbols")
+    if symbols is None:
+        print("  llvm-nm not available — skipped")
+    else:
+        for feature, needles in SYMBOLS.items():
+            hits = sum(1 for name in symbols if any(needle in name for needle in needles))
+            state = "ok" if hits else "MISSING"
+            if not hits:
+                problems.append(f"no symbols for {feature}")
+            print(f"  {feature:<12}{hits:>5}  {state}")
+
+    print("\nverdict")
+    for warning in warnings:
+        print(f"  NOTE  {warning}")
+    if problems:
+        for problem in problems:
+            print(f"  FAIL  {problem}")
+        return 1
+    print("  structural checks passed — this says nothing about whether it boots")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

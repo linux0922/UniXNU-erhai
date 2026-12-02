@@ -29,6 +29,7 @@ tools/build inputs        # pinned third-party trees (baseline + A830 reference)
 tools/build tree          # ./unixnu --prepare
 tools/build a830          # compile libErhaiS9Metal639.a from source (4 members from baseline/prebuilt)
 tools/build container     # assemble a boot image from parts, keeping a donor's volume structure
+tools/verify-build IMG --against baseline.img   # offline structural verdict: parts, arguments, symbols
 tools/build image --base <image with addon+trust> --display-archive <a> --reader <obj> --out out/erhai.img
 fastboot boot out/erhai.img
 ```
