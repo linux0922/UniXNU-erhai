@@ -158,6 +158,28 @@ inputs                e0388ec3dcf5ae73b560f040deb495ee019e44b156bbf89b6dda7d553d
 The image built from it has **not been booted**. What is proven: the archive no longer has to come from the
 maintainer's workspace, and the four exceptions are named, hashed and replaceable.
 
+### One command, from a fresh download (2026-12-02)
+
+```bash
+curl -L https://codeload.github.com/linux0922/UniXNU-erhai/tar.gz/refs/heads/main | tar xz --strip-components=1
+python3 tools/build inputs
+python3 tools/build a830 --tree <prepared tree> --inputs <A830 inputs> --unixnu <UniXNU checkout>
+python3 tools/build image --base <image> --a830-home <dir with the new archive> \
+    --work inputs --display-archive <a> --reader <GpuAddonReader.o>
+```
+
+Measured on a clean download of `21cbca28`:
+
+```
+archive  4,531,040 B  53 members   (49 compiled here, 4 from baseline/prebuilt)
+kernel               4364c416a4131f80487db6955d08936815519e432ddf2c5514a53c4c548b42a3
+image    20,799,488 B  eb5f696d30255d81e8798c4d76b758c40876e9435cc88ad8ef9aca7da3a9c30d
+inputs               e0388ec3dcf5ae73b560f040deb495ee019e44b156bbf89b6dda7d553ddc10e5
+```
+
+Still input rather than source: the base container, the display archive, the A830 inputs directory, the prepared tree
+and `GpuAddonReader.o`. Still unproven: that this image boots.
+
 ## End-to-end result (2026-12-02)
 
 From a **fresh download of `main` (`a2678647`)**, on Linux with `clang-24`, an image builds end to end:
