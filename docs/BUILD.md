@@ -3,6 +3,24 @@
 Target: OnePlus Pad 2 Pro **OPD2413** (`erhai`, SM8750 + Adreno 830), iPadOS **17.7.11 / 21H461**, booted with
 `fastboot boot` from RAM. Nothing here writes a partition.
 
+## Building the UEFI prefix
+
+`scripts/build-erhai-uefi.py` stages the Erhai platform package (from `patches/uefi-*.patch`, the UniXNU checkout and
+the DarwinBoot tree) into an EDK2 checkout and runs its `build_uefi.py -d erhai -m 0 -r DEBUG`, expecting a firmware
+volume of `0x2a8000` bytes starting with `_FVH`. That volume becomes the image's 2,785,760-byte prefix.
+
+What the build needs, checked on this host:
+
+| requirement | state |
+| --- | --- |
+| EDK2 checkout with `build_uefi.py` (Silicium tree) | present at `F:/erhai/uefi-sheng` |
+| `aarch64-linux-gnu-gcc`, `objcopy`, `clang` | present |
+| Python deps of `build_uefi.py` (`coloredlogs`, …) | **missing**, and the distro blocks `pip install` (PEP 668) — use a venv |
+| UniXNU + DarwinBoot checkouts, board DTB, iomemorr file | not assembled yet |
+
+So the prefix is the next part that can plausibly be built on Linux, but it is a four-input staging job before the
+first compile. Until then `tools/build container --prefix <fd>` can swap a prefix built elsewhere.
+
 ## Quick start
 
 ```bash
