@@ -80,6 +80,18 @@ def stage_a830(args):
     return run(command)
 
 
+def stage_container(args):
+    if not args.donor:
+        print("--donor is required: a boot image whose volume structure is kept", file=sys.stderr)
+        return 2
+    command = [PY, "scripts/dev/assemble-container.py", "--donor", args.donor, "--out", args.out]
+    for name in ("kernel", "adt", "trust", "data", "addon", "toml"):
+        value = getattr(args, name)
+        if value:
+            command += [f"--{name}", value]
+    return run(command)
+
+
 def stage_image(args):
     if not args.base:
         print("--base is required: an image that already carries the GPU addon and its trust bundle", file=sys.stderr)
@@ -112,6 +124,7 @@ STAGES = {
     "inputs": stage_inputs,
     "tree": stage_tree,
     "a830": stage_a830,
+    "container": stage_container,
     "image": stage_image,
     "all": stage_all,
 }
@@ -130,6 +143,13 @@ def main():
     parser.add_argument("--inputs", help="A830 inputs directory (default: ~/erhai-a830-s0/inputs)")
     parser.add_argument("--unixnu", help="UniXNU checkout that carries the SMMU kit (default: ~/UniXNU)")
     parser.add_argument("--a830-out", default="work/a830/libErhaiS9Metal639.a")
+    parser.add_argument("--donor", help="boot image whose volume structure the container keeps")
+    parser.add_argument("--kernel", help="kernel payload for the container stage")
+    parser.add_argument("--adt", help="ADT payload")
+    parser.add_argument("--trust", help="trust cache payload")
+    parser.add_argument("--data", help="Data seed payload")
+    parser.add_argument("--addon", help="GPU addon payload")
+    parser.add_argument("--toml", help="unixnu.toml payload")
     args = parser.parse_args()
     return STAGES[args.stage](args)
 
