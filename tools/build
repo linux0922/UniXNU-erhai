@@ -131,9 +131,15 @@ def stage_image(args):
     if not args.base:
         print("--base is required: an image that already carries the GPU addon and its trust bundle", file=sys.stderr)
         return 2
+    home = args.a830_home
+    if not home:
+        built = Path(args.a830_out).parent / "home"
+        if (built / "libErhaiS9Metal639.a").is_file():
+            home = str(built)
+            print(f"using the archive built by the a830 stage: {home}")
     command = [PY, "scripts/build-image.py", "--base", args.base, "--out", args.out,
                "--tree", args.tree or str(Path.home() / "unixnu-pinned/out/erhai/tree"),
-               "--a830-home", args.a830_home or str(Path.home() / "erhai-a830-s0"),
+               "--a830-home", home or str(Path.home() / "erhai-a830-s0"),
                "--baseline", str(Path(args.work) / "baseline"),
                "--reference", str(Path(args.work) / "reference"),
                "--display-archive", args.display_archive or "",

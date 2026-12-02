@@ -58,11 +58,10 @@ first compile. Until then `tools/build container --prefix <fd>` can swap a prefi
 ```bash
 tools/build doctor        # lists what is missing, does not guess
 tools/build inputs        # pinned third-party trees (baseline + A830 reference)
-tools/build tree          # ./unixnu --prepare
-tools/build a830          # no arguments needed: uses ~/erhai-a830-s0 and ~/UniXNU by default
-tools/build all --base <image> …  # inputs → tree → a830 → image → verify, using --a830-source
-tools/build container     # assemble a boot image from parts, keeping a donor's volume structure
-tools/verify-build IMG --against baseline.img   # offline structural verdict: parts, arguments, symbols
+tools/build tree          # ./unixnu --prepare   (once per tree, takes a while)
+tools/build a830          # no arguments: compiles the archive from ~/erhai-a830-s0 and ~/UniXNU
+tools/build image --base <image> --display-archive <a> --reader <GpuAddonReader.o> --against <baseline.img>
+                          # kernel + packaging + an offline verdict; reuses the archive a830 just built
 tools/build image --base <image with addon+trust> --display-archive <a> --reader <obj> --out out/erhai.img
 fastboot boot out/erhai.img
 ```
