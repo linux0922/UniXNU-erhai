@@ -60,6 +60,8 @@ def main():
     parser.add_argument("--adreno-metal", type=Path, help="drivers/AdrenoMetal from the tree (default: <tree>/drivers/AdrenoMetal)")
     parser.add_argument("--accelerator-object", type=Path,
                         help="fallback NativeAdrenoAccelerator.late.o when llvm-objcopy cannot stage it")
+    parser.add_argument("--no-compose", dest="compose", action="store_false",
+                        help="compile Adreno830Start/NativeAdrenoMemory exactly as they are on disk")
     parser.add_argument("--prebuilt-dir", type=Path, default=REPO / "baseline/prebuilt",
                         help="directory of prebuilt members to prefer (e.g. a unit whose source is missing)")
     parser.add_argument("-j", "--jobs", type=int, default=os.cpu_count() or 4)
@@ -96,6 +98,41 @@ def main():
     flags = [*repro, *includes, *recipe["WARNINGS"], "-Wno-self-assign",
              "-Wno-parentheses-equality", "-Wno-missing-designated-field-initializers"]
 
+    # Two units are not compiled as they sit on disk. The driver build prepends an include of the
+    # (patched) memory header to Adreno830Start.cpp and appends erhai-a830-frame.inc,
+    # erhai-a830-scanout.inc and erhai-a830-present.inc; it appends erhai-a830-import.inc to
+    # NativeAdrenoMemory.cpp, and importSurface exists only in that fragment. Compiling the plain
+    # files yields a member without the presenter and without the surface import — a different
+    # translation unit from the one the kernel links, which is not what this archive should mean.
+    composed = args.out.parent / "composed"
+    staged = {}
+    if args.compose:
+        composed.mkdir(parents=True, exist_ok=True)
+        fragments = Path(__file__).parent
+
+        header = (args.source / "NativeAdrenoMemory.h").read_text()
+        declaration = "    IOReturn importSurface(IOMemoryDescriptor *, size_t, unsigned);\n"
+        if declaration not in header:
+            marker = "    IOReturn importDevice("
+            if header.count(marker) != 1:
+                raise SystemExit("NativeAdrenoMemory.h: importDevice anchor not found once")
+            header = header.replace(marker, declaration + marker)
+        (composed / "NativeAdrenoMemory.h").write_text(header)
+
+        start = (args.source / "Adreno830Start.cpp").read_text()
+        start += "\n" + (fragments / "erhai-a830-frame.inc").read_text()
+        start += "\n" + (fragments / "erhai-a830-scanout.inc").read_text()
+        start = ('#include "NativeAdrenoMemory.h"\n' + start + "\n" +
+                 (fragments / "erhai-a830-present.inc").read_text())
+        (composed / "Adreno830Start.cpp").write_text(start)
+        staged["Adreno830Start.o"] = composed / "Adreno830Start.cpp"
+
+        memory = (args.source / "NativeAdrenoMemory.cpp").read_text()
+        memory += "\n" + (fragments / "erhai-a830-import.inc").read_text()
+        (composed / "NativeAdrenoMemory.cpp").write_text(memory)
+        staged["NativeAdrenoMemory.o"] = composed / "NativeAdrenoMemory.cpp"
+        print(f"  composed {', '.join(sorted(staged))} from source plus the driver build's fragments")
+
     objects, missing = [], []
     args.out.parent.mkdir(parents=True, exist_ok=True)
     for member in members:
@@ -106,6 +143,9 @@ def main():
         obj = args.out.parent / member
         chosen = c_record if unit.suffix == ".c" else record
         unit_flags = list(flags)
+        if member in staged:
+            unit = staged[member]
+            unit_flags += ["-I", str(composed)]
         if unit.suffix == ".c":
             unit_flags += ["-I", str(args.source / "platform/sm8750")]
         recipe["compile_one"]((chosen, unit, obj, unit_flags))

@@ -15,6 +15,12 @@ Not every commit — the changes a user of this repository would notice.
 - `tools/verify-build` gives an offline verdict: six payloads, DTB, boot arguments, kernel symbols, plus a
   symbol diff against a reference image.
 
+**A prebuilt member turned out to have source.** `NativeAdrenoMemory::importSurface` lives in
+`scripts/dev/erhai-a830-import.inc` and is appended to the memory unit at build time; the archive build now composes
+the same fragments (also for `Adreno830Start.cpp`) instead of shipping a compiled copy. `tools/compare-archive` is what
+made the gap visible: 44 of 51 shared members were interface-identical, and the archive's start unit was missing ten
+functions the vendor member had.
+
 **The kernel builds from a fresh clone again.** Three separate gaps had to be closed: `--erhai-buttons` was never
 passed, the PCIe/Wi-Fi platform units were not compiled, and even when compiled they were not copied into the archive.
 

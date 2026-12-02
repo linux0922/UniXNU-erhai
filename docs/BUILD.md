@@ -24,6 +24,19 @@ Read it like this:
 | `NOTE n erhai/Adreno symbols disappeared` | something was renamed or dropped; confirm it was intended |
 | `structural checks passed` | the four checks agree — it still says nothing about booting |
 
+## Comparing two archives
+
+```bash
+tools/compare-archive work/a830/libErhaiS9Metal639.a <vendor>/libErhaiS9Metal639.a
+```
+
+Classifies every shared member as identical, `locals` (same globals, different static names — inlining moved) or
+`globals` (a symbol defined or needed on one side only). Only the last kind fails: it is a real interface difference
+the linker will act on. `--verbose` lists the symbols.
+
+This is the check that explains "the build works but the driver behaves differently": an archive member compiled
+without the driver build's fragments links fine and is missing functions.
+
 ## Assembling a container from parts
 
 ```bash
@@ -63,6 +76,8 @@ tools/build a830          # no arguments: compiles the archive from ~/erhai-a830
 tools/build image --base <image with addon+trust> --display-archive <a> \
     --reader <GpuAddonReader.o> --against <image accepted on hardware>
                           # kernel + packaging + an offline verdict; reuses the archive a830 just built
+tools/compare-archive work/a830/libErhaiS9Metal639.a <vendor>/libErhaiS9Metal639.a
+                          # optional: is the rebuilt driver archive the same interface as the vendor one
 fastboot boot out/erhai.img
 ```
 
@@ -75,7 +90,9 @@ tools/check-a830 --archive ~/erhai-a830-s0/libErhaiS9Metal639.a
 It compares the archive with `baseline/a830-archive.json` — the manifest that snapshot was built from — and prints
 which sources have drifted. This matters when linking a vendor archive, and `tools/build a830` replaces that need for
 the A830 side: 49 members compile from `drivers/Adreno830` plus the board tree's `AdrenoPM4` kit and the UniXNU
-`ArmSmmu4K` kit, and four members come from `baseline/prebuilt/` (see that directory's README).
+`ArmSmmu4K` kit, and three members come from `baseline/prebuilt/` (see that directory's README).
+`Adreno830Start.cpp` and `NativeAdrenoMemory.cpp` are composed with the driver build's fragments before compiling —
+`--no-compose` compiles the plain files instead, which is only useful for showing the difference.
 
 Two inputs are still not produced by this repository: the base image container (UEFI prefix, DTB, ADT, Data, GPU addon,
 trust cache) and `libErhaiPresentDisplay.late.a`. `doctor` reports them as missing rather than failing later inside the

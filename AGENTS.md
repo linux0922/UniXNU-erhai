@@ -25,8 +25,9 @@ the one in `docs/BUILD.md`.
    missing, report the list and stop.
 2. `tools/build inputs` — materialises the pinned baseline tree and the A830 reference from `baseline/PIN`.
 3. `tools/build tree` — prepares the UniXNU checkout (once; slow).
-4. `tools/build a830` — compiles `libErhaiS9Metal639.a`. Four members come from `baseline/prebuilt/`; the build prints
-   which ones it substituted, and `baseline/prebuilt/README.md` says why each is there and what removes it.
+4. `tools/build a830` — compiles `libErhaiS9Metal639.a`: 49 members from source, one generated, three from
+   `baseline/prebuilt/`. The build prints which members it substituted, and `baseline/prebuilt/README.md` says why each
+   is there and what removes it.
 5. `tools/build image --base <image> --display-archive <a> --reader <GpuAddonReader.o> --against <baseline.img>` —
    compiles the driver objects, relinks, prelinks, swaps the kernel, and runs `tools/verify-build` on the result.
    `tools/build all` chains steps 2–5.
@@ -49,6 +50,7 @@ inputs differ in 12 bytes inside `__LINKEDIT` (symbol numbering), with identical
 | Are these two kernels the same code? | `tools/compare-kernel a.macho b.macho` |
 | Did this build consume different inputs? | the `inputs` digest both builds print |
 | Is this archive from the sources I have? | `tools/check-a830 --archive <a>` |
+| Does the rebuilt archive mean the same as the vendor one? | `tools/compare-archive ours.a vendor.a` |
 | Did my image change something it should not? | `tools/verify-build IMG --against baseline.img` |
 | What is inside this image? | `tools/inspect-image IMG` |
 

@@ -1,0 +1,187 @@
+#!/usr/bin/env python3
+"""Compare two static archives member by member, at the symbol level.
+
+Rebuilding `libErhaiS9Metal639.a` from source is only useful if the result means the same thing as
+the archive it replaces. Source hashes cannot answer that: a member recompiled from identical source,
+with a different compiler or include order, has different bytes and the same interface.
+
+    tools/compare-archive ours/libErhaiS9Metal639.a ref/libErhaiS9Metal639.a
+
+Each shared member is classified:
+
+    identical   same global and local symbol sets
+    locals      same global symbols, different local ones — static names and inlining moved, the
+                linker sees the same interface
+    globals     a global symbol is defined on one side only, or one side needs a symbol the other
+                did not — a real interface difference the linker will notice
+
+Members this repository renames (`X.renamed.o`) are paired with `X` and reported separately. Members
+present on only one side are listed but do not fail the comparison.
+
+Exit codes: 0 no shared member changed its global interface, 1 one did, 2 a tool is missing.
+"""
+
+from __future__ import annotations
+
+import argparse
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+GLOBAL_TYPES = set("ABCDGNRSTUVWZ")
+
+
+def tool(name):
+    # llvm-* first: GNU ar/nm read ELF, will list a Mach-O archive happily, then fail on every
+    # member's symbol table — which reads as "the archive has no symbols" instead of a tool error.
+    for candidate in (f"llvm-{name}", name):
+        found = shutil.which(candidate)
+        if found:
+            return found
+    return None
+
+
+def members(ar, archive):
+    out = subprocess.run([ar, "t", str(archive)], capture_output=True, text=True)
+    if out.returncode:
+        raise SystemExit(f"cannot list {archive}: {out.stderr.strip()}")
+    names = [line.strip() for line in out.stdout.splitlines() if line.strip()]
+    # The first member of an archive is its own symbol table, not an object.
+    return [name for name in names if not name.startswith("__.SYMDEF") and name != "//"]
+
+
+def extract(ar, archive, member, directory, label):
+    """Pull one member out. Returns None when it cannot be read."""
+    out = subprocess.run([ar, "p", str(archive), member], capture_output=True)
+    if out.returncode or not out.stdout:
+        return None
+    # Both archives usually share a file name and member names, so the directory must be keyed on
+    # which side this is. Keying on archive.name made every comparison a=self: the reference
+    # extraction overwrote ours, and both sides were then read from the same path.
+    side = Path(directory) / label
+    side.mkdir(exist_ok=True)
+    path = side / member
+    path.write_bytes(out.stdout)
+    return path
+
+
+def symbols(nm, path):
+    """(defined global, defined local, undefined) symbol names for one object."""
+    defined = subprocess.run([nm, "--defined-only", str(path)], capture_output=True, text=True)
+    if defined.returncode:
+        return None
+    undefined = subprocess.run([nm, "--undefined-only", str(path)], capture_output=True, text=True)
+    if undefined.returncode:
+        return None
+
+    globals_, locals_ = set(), set()
+    for line in defined.stdout.splitlines():
+        parts = line.split()
+        if len(parts) < 3:
+            continue
+        kind, name = parts[1], parts[2]
+        (globals_ if kind[0] in GLOBAL_TYPES else locals_).add(name)
+    needed = {line.split()[-1] for line in undefined.stdout.splitlines() if line.split()}
+    return globals_, locals_, needed
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("ours", type=Path)
+    parser.add_argument("reference", type=Path)
+    parser.add_argument("--verbose", action="store_true", help="list every differing symbol")
+    args = parser.parse_args()
+
+    ar, nm = tool("ar"), tool("nm")
+    if not ar or not nm:
+        print("needs llvm-ar and llvm-nm (or ar/nm) on PATH", file=sys.stderr)
+        return 2
+
+    ours, reference = members(ar, args.ours), members(ar, args.reference)
+    reference_set = set(reference)
+    renames = {}
+    for name in ours:
+        if name.endswith(".renamed.o"):
+            base = name[: -len(".renamed.o")] + ".o"
+            if base in reference_set:
+                renames[name] = base
+    shared = [name for name in ours if name in reference_set]
+    only_ours = [name for name in ours if name not in reference_set and name not in renames]
+    only_ref = [name for name in reference if name not in set(ours) and name not in set(renames.values())]
+
+    print(f"ours      {len(ours):>3} members  {args.ours}")
+    print(f"reference {len(reference):>3} members  {args.reference}")
+    print(f"shared {len(shared)}   only in ours {len(only_ours)}   "
+          f"only in reference {len(only_ref)}   renamed {len(renames)}")
+
+    identical, locals_only, global_diff = [], [], []
+    with tempfile.TemporaryDirectory() as directory:
+        for name in shared:
+            mine = extract(ar, args.ours, name, directory, "ours")
+            theirs = extract(ar, args.reference, name, directory, "reference")
+            if mine is None or theirs is None:
+                global_diff.append((name, ["unreadable member"], [], [], []))
+                continue
+            a, b = symbols(nm, mine), symbols(nm, theirs)
+            if a is None or b is None:
+                global_diff.append((name, ["no symbol table"], [], [], []))
+                continue
+            gained = sorted(a[0] - b[0])
+            lost = sorted(b[0] - a[0])
+            needs = sorted(a[2] - b[2])
+            if gained or lost or needs:
+                global_diff.append((name, [], gained, lost, needs))
+            elif a[1] != b[1]:
+                locals_only.append(name)
+            else:
+                identical.append(name)
+
+    print("\nshared members")
+    print(f"  identical                {len(identical)}")
+    print(f"  locals only (harmless)   {len(locals_only)}")
+    for name in locals_only:
+        print(f"    ~ {name}")
+    print(f"  global interface differs {len(global_diff)}")
+    for name, notes, gained, lost, needs in global_diff:
+        print(f"    ! {name}")
+        for note in notes:
+            print(f"      {note}")
+        for label, items in (("defined here, not in reference", gained),
+                             ("defined in reference, not here", lost),
+                             ("needs a symbol the reference did not", needs)):
+            if items:
+                print(f"      {label}: {len(items)}")
+                if args.verbose:
+                    for item in items[:25]:
+                        print(f"        {item}")
+
+    if renames:
+        print("\nrenamed on purpose")
+        for name, base in sorted(renames.items()):
+            print(f"  {base} -> {name}")
+    if only_ours:
+        print("\nonly in ours")
+        for name in only_ours:
+            print(f"  + {name}")
+    if only_ref:
+        print("\nonly in reference")
+        for name in only_ref:
+            print(f"  - {name}")
+
+    print("\nverdict")
+    if global_diff:
+        print(f"  {len(global_diff)} shared member(s) changed symbol interface, "
+              f"{len(locals_only)} differ in locals only")
+        print("  A changed global is not automatically wrong — source that moved since the reference")
+        print("  was built produces exactly this, and the kernel build recompiles some of these")
+        print("  members anyway — but each one is a place the two archives disagree.")
+        return 1
+    print(f"  all {len(shared)} shared members keep their global interface"
+          f"{'' if not locals_only else f' ({len(locals_only)} differ in locals only)'}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
