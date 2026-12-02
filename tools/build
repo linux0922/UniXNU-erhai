@@ -116,7 +116,9 @@ def stage_verify(args):
 
 
 def stage_display(args):
-    tree = Path(args.tree or (Path(args.a830_source or (Path.home() / "erhai-a830-s0")) / "tree"))
+    # The display build needs the prepared UniXNU tree (it carries the ABI audit output and the
+    # compile records), not the board tree that the A830 stage uses.
+    tree = Path(args.tree or (Path.home() / "unixnu-pinned/out/erhai/tree"))
     command = [PY, "scripts/dev/build-display-archive.py", "--tree", tree,
                "--out", args.display_out]
     if args.darwinboot:
