@@ -129,6 +129,28 @@ units (`ErhaiWifi` 38 symbols, `ErhaiPcie` 20, `ErhaiQmpV7` 8). **Not booted** â
 verification gap. Two inputs still come from outside the repository: the A830 archive (`libErhaiS9Metal639.a`, must be
 the one matching the sources) and the display archive.
 
+## End-to-end result (2026-12-02)
+
+From a **fresh download of `main` (`a2678647`)**, on Linux with `clang-24`, an image builds end to end:
+
+```bash
+curl -L https://codeload.github.com/linux0922/UniXNU-erhai/tar.gz/refs/heads/main | tar xz --strip-components=1
+python3 scripts/fetch-inputs.py --work inputs
+python3 scripts/build-image.py --base <wifi-spmi-blguard.img> --out erhai.img \
+    --tree <prepared tree> --a830-home <A830 archives> --baseline inputs/baseline \
+    --reference inputs/reference --display-archive <display archive> --reader <GpuAddonReader.o>
+```
+
+```
+image    20,803,584 B   96f51d25657b2a54377c4e9dc14c63f3882351b013fc03c1cd518cff876099f7
+kernel                 5bc1cd95733c95934fbbd947c4f17c68cc73423e15fa5a221fbc2286fc35cbf9
+inputs                 1c31035c62d6e0730c55928b382f0e96da113278df85c57f5b704fb398adf185
+```
+
+Kernel and packaging come from this repository; the base container, the A830 archive, the display archive and the
+prepared tree are inputs. The image is **not booted** â€” the sections above describe what the hardware did on earlier
+images, not on this one.
+
 ## What a reviewer should check first
 
 1. Does the display path still produce `NGP x/x/0` with `CPY n=1`? If `CPY` climbs, the CPU is copying frames.
