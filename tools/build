@@ -68,8 +68,28 @@ def stage_tree(args):
     return run([str(REPO / "unixnu"), "--prepare"])
 
 
+def a830_source(args):
+    return Path(args.a830_source or (Path.home() / "erhai-a830-s0"))
+
+
+def make_a830_home(args, archive):
+    """A directory the kernel link can use: the A830 tree, inputs and driver, plus the new archive."""
+    source = a830_source(args)
+    home = Path(args.a830_out).parent / "home"
+    home.mkdir(parents=True, exist_ok=True)
+    for name in ("tree", "inputs", "driver"):
+        link = home / name
+        if not link.exists() and (source / name).exists():
+            link.symlink_to(source / name, target_is_directory=True)
+    for extra in ("NativeUfsCheckpoints.o",):
+        if (source / extra).exists() and not (home / extra).exists():
+            shutil.copy2(source / extra, home / extra)
+    shutil.copy2(archive, home / archive.name)
+    return home
+
+
 def stage_a830(args):
-    tree = Path(args.tree or (Path.home() / "unixnu-pinned/out/erhai/tree"))
+    tree = Path(args.tree or (a830_source(args) / "tree"))
     kits = [tree / "kits"]
     for extra in (args.unixnu, Path.home() / "UniXNU"):
         if extra:
@@ -78,7 +98,7 @@ def stage_a830(args):
                 kits.append(candidate)
                 break
     command = [PY, "scripts/dev/build-a830-archive.py", "--tree", tree,
-               "--inputs", args.inputs or (Path.home() / "erhai-a830-s0/inputs"),
+               "--inputs", args.inputs or (a830_source(args) / "inputs"),
                "--out", args.a830_out]
     for kit in kits:
         command += ["--kits", kit]
@@ -138,6 +158,15 @@ def stage_all(args):
     code = stage_tree(args)
     if code:
         return code
+    code = stage_a830(args)
+    if code:
+        return code
+    archive = Path(args.a830_out)
+    if not archive.is_file():
+        print(f"archive missing after the a830 stage: {archive}", file=sys.stderr)
+        return 1
+    args.a830_home = str(make_a830_home(args, archive))
+    print(f"a830 home {args.a830_home}")
     return stage_image(args)
 
 
@@ -166,6 +195,7 @@ def main():
     parser.add_argument("--inputs", help="A830 inputs directory (default: ~/erhai-a830-s0/inputs)")
     parser.add_argument("--unixnu", help="UniXNU checkout that carries the SMMU kit (default: ~/UniXNU)")
     parser.add_argument("--a830-out", default="work/a830/libErhaiS9Metal639.a")
+    parser.add_argument("--a830-source", help="directory holding the A830 tree, inputs and driver (default: ~/erhai-a830-s0)")
     parser.add_argument("--image", help="image for the verify stage")
     parser.add_argument("--against", help="image accepted on hardware, for comparison")
     parser.add_argument("--donor", help="boot image whose volume structure the container keeps")
