@@ -39,6 +39,7 @@ the one in `docs/BUILD.md`.
    (8 MPIDRs, 3 GiB window, sRGB, `GpuAddon` region). Both arguments are per-unit: the chip serial comes from
    `adb shell getprop ro.boot.chipecid`, the UUID from `prepare-gpu-ufs.py`. `verify-build` compares ADTs by
    structure, so a builder's own ADT is not a diff.
+   `tools/build toml` writes `unixnu.toml` from `board.toml`; its 42 arguments compare equal to the shipped one.
 7. `tools/build uefi --uefi <EDK2> --unixnu-dir <UniXNU> --darwinboot-u <DarwinBoot> --dtb <dtb> --iomem <dump>` —
    builds the firmware volume. It needs `EDK_TOOLS_PATH`, nasm and the pytool packages; `tools/build doctor` lists them.
 8. `tools/build image --base <image> --reader <GpuAddonReader.o> --against <baseline.img>` —

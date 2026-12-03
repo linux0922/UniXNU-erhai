@@ -34,7 +34,16 @@ the same bytes. Not booted.
   It now carries `cpus=8`, eight MPIDRs and `0xc0000000`, plus the GPU hand-off arguments — a kernel built from
   the old file would have run one core and passed no `sheng-gpu-*` switch at all.
 - `tools/verify-build` compares ADTs by structure, ignoring `random-seed` and `unique-chip-id`, and names what
-  actually moved instead of failing on a hash.
+  actually moved instead of failing on a hash. Its boot-argument comparison now reads only the `args = "…"` line:
+  a title with spaces used to be split into arguments that do not exist.
+
+**The loader configuration is generated too.**
+
+- `tools/build toml` writes `unixnu.toml` from `board.toml`'s boot arguments plus the restart/power-off entries.
+  The 42 arguments compare equal to the shipped image's, one by one; the file is 1,289 bytes against the image's
+  1,321 because the menu title is shorter, not because an argument is missing.
+- An image assembled from the repository's own skeleton, its own ADT and its own `unixnu.toml` now differs from
+  the working image only in the per-unit chip id, the random seed and the menu title.
 
 ## 2026-12-02
 

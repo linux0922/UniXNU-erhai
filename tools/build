@@ -174,6 +174,13 @@ def stage_adt(args):
     return run(command)
 
 
+def stage_toml(args):
+    """Write the loader configuration from board.toml's boot arguments."""
+    out = Path(args.toml_out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    return run([PY, "scripts/dev/make-unixnu-toml.py", "--out", str(out), "--board", str(REPO / "board.toml")])
+
+
 def stage_dtb(args):
     if not args.setup_boot:
         print("dtb needs --setup-boot <Linux setup image> (sha 78bd6c55…)", file=sys.stderr)
@@ -345,7 +352,7 @@ def stage_all(args):
         print("all with --base needs --reader <GpuAddonReader.o>; nothing was started", file=sys.stderr)
         return 2
     if not args.base:
-        owed = [f"--{name}" for name in ("addon", "trust", "data", "toml")
+        owed = [f"--{name}" for name in ("addon", "trust", "data")
                 if not getattr(args, name)]
         if not args.adt and not (args.root_uuid and
                                  (args.unique_chip_id or os.environ.get("UNIXNU_UNIQUE_CHIP_ID"))):
@@ -393,6 +400,16 @@ def stage_all(args):
         args.adt = args.adt_out
     else:
         note("adt", "no --root-uuid/--unique-chip-id")
+
+    if "toml" in skip:
+        note("toml", "--skip")
+    elif args.toml:
+        note("toml", "--toml given")
+    else:
+        code = stage_toml(args)
+        if code:
+            return code
+        args.toml = args.toml_out
 
     code = stage_a830(args)
     if code:
@@ -447,6 +464,7 @@ STAGES = {
     "tree": stage_tree,
     "a830": stage_a830,
     "adt": stage_adt,
+    "toml": stage_toml,
     "dtb": stage_dtb,
     "uefi": stage_uefi,
     "display": stage_display,
@@ -502,6 +520,8 @@ def main():
     parser.add_argument("--data", help="Data seed payload")
     parser.add_argument("--addon", help="GPU addon payload")
     parser.add_argument("--toml", help="unixnu.toml payload")
+    parser.add_argument("--toml-out", default="work/unixnu.toml",
+                        help="where the toml stage writes the loader configuration")
     parser.add_argument("--prefix", help="whole UEFI payload (shim included) to put in front of the image")
     parser.add_argument("--fd", help="raw firmware volume; the donor's boot shim is prepended")
     args = parser.parse_args()

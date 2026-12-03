@@ -12,6 +12,7 @@ import argparse
 import hashlib
 import struct
 import lzma
+import re
 import subprocess
 import sys
 import tempfile
@@ -257,8 +258,12 @@ def main():
             print(f"  {name:<28}DIFFERS")
 
         def as_map(blob):
+            # Only the args line: the menu title sits in the same file and has spaces, so splitting
+            # the whole document turns its words into arguments that do not exist.
+            text = blob.decode()
+            match = re.search(r'^args = "(.*)"\r?$', text, re.M)
             out = {}
-            for token in blob.decode().split():
+            for token in (match.group(1) if match else "").split():
                 key, _, value = token.partition("=")
                 out[key] = value
             return out

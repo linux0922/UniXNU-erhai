@@ -49,6 +49,7 @@ without help. Two findings from getting there:
 | Offline verdict | ✅ | `tools/verify-build IMG --against <baseline.img>` |
 | DTB | ✅ | `tools/build dtb --setup-boot <img>` — plain `9201ea6c…` for the firmware, `3e9a29d8…` with the splash reservation for the image |
 | Guest ADT | ✅ | `tools/build adt --root-uuid … --unique-chip-id …` — same structure as the shipped ADT (8 MPIDRs, 3 GiB window, sRGB, `GpuAddon` region); only the per-unit chip id and the random seed differ |
+| Loader config | ✅ | `tools/build toml` — `unixnu.toml` from `board.toml`; the 42 arguments compare equal to the shipped image's, one by one |
 | UEFI prefix | ✅ | `tools/build uefi` — 2,785,280-byte volume with `_FVH` at 40, built on Linux |
 | Container structure | ✅ | `baseline/container/fat16-140m.bin.gz` — the 140 MiB FAT16 volume with every name kept and every file empty; `--skeleton` assembles without a donor image |
 | GPU addon + trust cache | ⚠️ input | the addon is signed on macOS and the trust cache needs the owner key |

@@ -128,6 +128,7 @@ tools/build inputs        # pinned third-party trees (baseline + A830 reference)
 tools/build tree          # ./unixnu --prepare   (once per tree, takes a while)
 tools/build dtb --setup-boot <Linux setup image>   # plain DTB + the one with splash_region
 tools/build adt --root-uuid <APFS volume UUID> --unique-chip-id <chip serial>   # guest ADT
+tools/build toml                                   # loader configuration from board.toml
 tools/build a830          # archive, from <a830-source>/tree and the UniXNU kits
 tools/build display --darwinboot <DarwinBootPkg/Driver>   # display archive
 tools/build uefi --uefi <EDK2> --unixnu-dir <UniXNU> --darwinboot-u <DarwinBoot> \
