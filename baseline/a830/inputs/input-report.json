@@ -1,0 +1,793 @@
+{
+  "live_dtb_sha256": "c8adb19cf69b71e2e173a6be517a2a13f8116969b23062bca7da1474769276e8",
+  "board_inputs_sha256": "a612a732d5be655236f70314285468ca3d3208c9f28ec81688efb4216b9dbbdc",
+  "smem_soc_id": 639,
+  "hardware_fields_checked": 26,
+  "runtime_fields": {
+    "WINDOW_RSC_DRV2": [
+      374472704,
+      65536
+    ],
+    "WINDOW_AOSS_MSGRAM": [
+      204472320,
+      1024
+    ],
+    "WINDOW_IPCC": [
+      4218880,
+      4096
+    ],
+    "WINDOW_TSENS_TM": [
+      203595776,
+      511
+    ],
+    "TSENS_NAME": "tsens2@c22a000",
+    "IRQ_SCM_WAITQ": 994,
+    "SMMU_ACTLR_DT": 811,
+    "UBWC_MODE": 5,
+    "MIN_ACCESS_LENGTH": 32,
+    "DDR_KBPS": [
+      0,
+      781250,
+      2136718,
+      5285156,
+      6074218,
+      6671875,
+      8171875,
+      10687500,
+      12449218,
+      14398437,
+      16500000,
+      18597656
+    ],
+    "CNOC_LEVELS": [
+      0,
+      100
+    ],
+    "GMU_KHZ": [
+      500000,
+      650000
+    ],
+    "GMU_VLVL": [
+      64,
+      128
+    ],
+    "SOC_IDS": [
+      618,
+      639
+    ],
+    "BINS": [
+      {
+        "name": "qcom,gpu-pwrlevels-0",
+        "speed_bin": 190,
+        "skus": [],
+        "initial": 9,
+        "levels": [
+          {
+            "khz": 160000,
+            "vlvl": 50,
+            "bus_min": 2,
+            "bus": 2,
+            "bus_max": 2,
+            "acd": 0
+          },
+          {
+            "khz": 222000,
+            "vlvl": 52,
+            "bus_min": 2,
+            "bus": 2,
+            "bus_max": 2,
+            "acd": 0
+          },
+          {
+            "khz": 342000,
+            "vlvl": 56,
+            "bus_min": 2,
+            "bus": 3,
+            "bus_max": 3,
+            "acd": 0
+          },
+          {
+            "khz": 389000,
+            "vlvl": 60,
+            "bus_min": 2,
+            "bus": 4,
+            "bus_max": 6,
+            "acd": 3358089213
+          },
+          {
+            "khz": 443000,
+            "vlvl": 64,
+            "bus_min": 2,
+            "bus": 4,
+            "bus_max": 6,
+            "acd": 3224264701
+          },
+          {
+            "khz": 525000,
+            "vlvl": 80,
+            "bus_min": 2,
+            "bus": 4,
+            "bus_max": 6,
+            "acd": 3224264701
+          },
+          {
+            "khz": 607000,
+            "vlvl": 128,
+            "bus_min": 4,
+            "bus": 6,
+            "bus_max": 8,
+            "acd": 2821611517
+          },
+          {
+            "khz": 660000,
+            "vlvl": 144,
+            "bus_min": 4,
+            "bus": 6,
+            "bus_max": 8,
+            "acd": 2284609533
+          },
+          {
+            "khz": 734000,
+            "vlvl": 192,
+            "bus_min": 6,
+            "bus": 8,
+            "bus_max": 10,
+            "acd": 2821349373
+          },
+          {
+            "khz": 832000,
+            "vlvl": 224,
+            "bus_min": 7,
+            "bus": 10,
+            "bus_max": 10,
+            "acd": 2284478461
+          },
+          {
+            "khz": 900000,
+            "vlvl": 256,
+            "bus_min": 11,
+            "bus": 11,
+            "bus_max": 11,
+            "acd": 2284478461
+          }
+        ]
+      },
+      {
+        "name": "qcom,gpu-pwrlevels-1",
+        "speed_bin": 221,
+        "skus": [],
+        "initial": 11,
+        "levels": [
+          {
+            "khz": 160000,
+            "vlvl": 50,
+            "bus_min": 2,
+            "bus": 2,
+            "bus_max": 2,
+            "acd": 0
+          },
+          {
+            "khz": 222000,
+            "vlvl": 52,
+            "bus_min": 2,
+            "bus": 2,
+            "bus_max": 2,
+            "acd": 0
+          },
+          {
+            "khz": 342000,
+            "vlvl": 56,
+            "bus_min": 2,
+            "bus": 3,
+            "bus_max": 3,
+            "acd": 0
+          },
+          {
+            "khz": 389000,
+            "vlvl": 60,
+            "bus_min": 2,
+            "bus": 4,
+            "bus_max": 6,
+            "acd": 3358089213
+          },
+          {
+            "khz": 443000,
+            "vlvl": 64,
+            "bus_min": 2,
+            "bus": 4,
+            "bus_max": 6,
+            "acd": 3224264701
+          },
+          {
+            "khz": 525000,
+            "vlvl": 80,
+            "bus_min": 2,
+            "bus": 4,
+            "bus_max": 6,
+            "acd": 3224264701
+          },
+          {
+            "khz": 607000,
+            "vlvl": 128,
+            "bus_min": 4,
+            "bus": 6,
+            "bus_max": 8,
+            "acd": 2821611517
+          },
+          {
+            "khz": 660000,
+            "vlvl": 144,
+            "bus_min": 4,
+            "bus": 6,
+            "bus_max": 8,
+            "acd": 2284609533
+          },
+          {
+            "khz": 734000,
+            "vlvl": 192,
+            "bus_min": 6,
+            "bus": 8,
+            "bus_max": 10,
+            "acd": 2821349373
+          },
+          {
+            "khz": 832000,
+            "vlvl": 224,
+            "bus_min": 7,
+            "bus": 10,
+            "bus_max": 10,
+            "acd": 2284478461
+          },
+          {
+            "khz": 900000,
+            "vlvl": 256,
+            "bus_min": 7,
+            "bus": 10,
+            "bus_max": 10,
+            "acd": 2284478461
+          },
+          {
+            "khz": 967000,
+            "vlvl": 320,
+            "bus_min": 11,
+            "bus": 11,
+            "bus_max": 11,
+            "acd": 2284478461
+          },
+          {
+            "khz": 1050000,
+            "vlvl": 416,
+            "bus_min": 11,
+            "bus": 11,
+            "bus_max": 11,
+            "acd": 2821283837
+          },
+          {
+            "khz": 1050000,
+            "vlvl": 416,
+            "bus_min": 11,
+            "bus": 11,
+            "bus_max": 11,
+            "acd": 2821283837
+          }
+        ]
+      },
+      {
+        "name": "qcom,gpu-pwrlevels-2",
+        "speed_bin": 232,
+        "skus": [],
+        "initial": 12,
+        "levels": [
+          {
+            "khz": 160000,
+            "vlvl": 50,
+            "bus_min": 2,
+            "bus": 2,
+            "bus_max": 2,
+            "acd": 0
+          },
+          {
+            "khz": 222000,
+            "vlvl": 52,
+            "bus_min": 2,
+            "bus": 2,
+            "bus_max": 2,
+            "acd": 0
+          },
+          {
+            "khz": 342000,
+            "vlvl": 56,
+            "bus_min": 2,
+            "bus": 3,
+            "bus_max": 3,
+            "acd": 0
+          },
+          {
+            "khz": 389000,
+            "vlvl": 60,
+            "bus_min": 2,
+            "bus": 4,
+            "bus_max": 6,
+            "acd": 3358089213
+          },
+          {
+            "khz": 443000,
+            "vlvl": 64,
+            "bus_min": 2,
+            "bus": 4,
+            "bus_max": 6,
+            "acd": 3224264701
+          },
+          {
+            "khz": 525000,
+            "vlvl": 80,
+            "bus_min": 2,
+            "bus": 4,
+            "bus_max": 6,
+            "acd": 3224264701
+          },
+          {
+            "khz": 607000,
+            "vlvl": 128,
+            "bus_min": 4,
+            "bus": 6,
+            "bus_max": 8,
+            "acd": 2821611517
+          },
+          {
+            "khz": 660000,
+            "vlvl": 144,
+            "bus_min": 4,
+            "bus": 6,
+            "bus_max": 8,
+            "acd": 2284609533
+          },
+          {
+            "khz": 734000,
+            "vlvl": 192,
+            "bus_min": 6,
+            "bus": 8,
+            "bus_max": 10,
+            "acd": 2821349373
+          },
+          {
+            "khz": 832000,
+            "vlvl": 224,
+            "bus_min": 7,
+            "bus": 10,
+            "bus_max": 10,
+            "acd": 2284478461
+          },
+          {
+            "khz": 900000,
+            "vlvl": 256,
+            "bus_min": 7,
+            "bus": 10,
+            "bus_max": 10,
+            "acd": 2284478461
+          },
+          {
+            "khz": 967000,
+            "vlvl": 320,
+            "bus_min": 11,
+            "bus": 11,
+            "bus_max": 11,
+            "acd": 2284478461
+          },
+          {
+            "khz": 1050000,
+            "vlvl": 416,
+            "bus_min": 11,
+            "bus": 11,
+            "bus_max": 11,
+            "acd": 2821283837
+          },
+          {
+            "khz": 1100000,
+            "vlvl": 448,
+            "bus_min": 11,
+            "bus": 11,
+            "bus_max": 11,
+            "acd": 2284412925
+          }
+        ]
+      },
+      {
+        "name": "qcom,gpu-pwrlevels-3",
+        "speed_bin": null,
+        "skus": [
+          1,
+          2
+        ],
+        "initial": 12,
+        "levels": [
+          {
+            "khz": 160000,
+            "vlvl": 50,
+            "bus_min": 2,
+            "bus": 2,
+            "bus_max": 2,
+            "acd": 0
+          },
+          {
+            "khz": 222000,
+            "vlvl": 52,
+            "bus_min": 2,
+            "bus": 2,
+            "bus_max": 2,
+            "acd": 0
+          },
+          {
+            "khz": 342000,
+            "vlvl": 56,
+            "bus_min": 2,
+            "bus": 3,
+            "bus_max": 3,
+            "acd": 0
+          },
+          {
+            "khz": 389000,
+            "vlvl": 60,
+            "bus_min": 2,
+            "bus": 4,
+            "bus_max": 6,
+            "acd": 3358089213
+          },
+          {
+            "khz": 443000,
+            "vlvl": 64,
+            "bus_min": 2,
+            "bus": 4,
+            "bus_max": 6,
+            "acd": 3224264701
+          },
+          {
+            "khz": 525000,
+            "vlvl": 80,
+            "bus_min": 2,
+            "bus": 4,
+            "bus_max": 6,
+            "acd": 3224264701
+          },
+          {
+            "khz": 607000,
+            "vlvl": 128,
+            "bus_min": 4,
+            "bus": 6,
+            "bus_max": 8,
+            "acd": 2821611517
+          },
+          {
+            "khz": 660000,
+            "vlvl": 144,
+            "bus_min": 4,
+            "bus": 6,
+            "bus_max": 8,
+            "acd": 2284609533
+          },
+          {
+            "khz": 734000,
+            "vlvl": 192,
+            "bus_min": 6,
+            "bus": 8,
+            "bus_max": 10,
+            "acd": 2821349373
+          },
+          {
+            "khz": 832000,
+            "vlvl": 224,
+            "bus_min": 7,
+            "bus": 10,
+            "bus_max": 10,
+            "acd": 2284478461
+          },
+          {
+            "khz": 900000,
+            "vlvl": 256,
+            "bus_min": 7,
+            "bus": 10,
+            "bus_max": 10,
+            "acd": 2284478461
+          },
+          {
+            "khz": 967000,
+            "vlvl": 320,
+            "bus_min": 11,
+            "bus": 11,
+            "bus_max": 11,
+            "acd": 2284478461
+          },
+          {
+            "khz": 1050000,
+            "vlvl": 416,
+            "bus_min": 11,
+            "bus": 11,
+            "bus_max": 11,
+            "acd": 2821283837
+          },
+          {
+            "khz": 1100000,
+            "vlvl": 448,
+            "bus_min": 11,
+            "bus": 11,
+            "bus_max": 11,
+            "acd": 2284412925
+          }
+        ]
+      },
+      {
+        "name": "qcom,gpu-pwrlevels-4",
+        "speed_bin": 242,
+        "skus": [],
+        "initial": 12,
+        "levels": [
+          {
+            "khz": 160000,
+            "vlvl": 50,
+            "bus_min": 2,
+            "bus": 2,
+            "bus_max": 2,
+            "acd": 0
+          },
+          {
+            "khz": 222000,
+            "vlvl": 52,
+            "bus_min": 2,
+            "bus": 2,
+            "bus_max": 2,
+            "acd": 0
+          },
+          {
+            "khz": 342000,
+            "vlvl": 56,
+            "bus_min": 2,
+            "bus": 3,
+            "bus_max": 3,
+            "acd": 0
+          },
+          {
+            "khz": 389000,
+            "vlvl": 60,
+            "bus_min": 2,
+            "bus": 4,
+            "bus_max": 6,
+            "acd": 3358089213
+          },
+          {
+            "khz": 443000,
+            "vlvl": 64,
+            "bus_min": 2,
+            "bus": 4,
+            "bus_max": 6,
+            "acd": 3224264701
+          },
+          {
+            "khz": 525000,
+            "vlvl": 80,
+            "bus_min": 2,
+            "bus": 4,
+            "bus_max": 6,
+            "acd": 3224264701
+          },
+          {
+            "khz": 607000,
+            "vlvl": 128,
+            "bus_min": 4,
+            "bus": 6,
+            "bus_max": 8,
+            "acd": 2821611517
+          },
+          {
+            "khz": 660000,
+            "vlvl": 144,
+            "bus_min": 4,
+            "bus": 6,
+            "bus_max": 8,
+            "acd": 2284609533
+          },
+          {
+            "khz": 734000,
+            "vlvl": 192,
+            "bus_min": 6,
+            "bus": 8,
+            "bus_max": 10,
+            "acd": 2821349373
+          },
+          {
+            "khz": 832000,
+            "vlvl": 224,
+            "bus_min": 7,
+            "bus": 10,
+            "bus_max": 10,
+            "acd": 2284478461
+          },
+          {
+            "khz": 900000,
+            "vlvl": 256,
+            "bus_min": 7,
+            "bus": 10,
+            "bus_max": 10,
+            "acd": 2284478461
+          },
+          {
+            "khz": 967000,
+            "vlvl": 320,
+            "bus_min": 11,
+            "bus": 11,
+            "bus_max": 11,
+            "acd": 2284478461
+          },
+          {
+            "khz": 1050000,
+            "vlvl": 416,
+            "bus_min": 11,
+            "bus": 11,
+            "bus_max": 11,
+            "acd": 2821283837
+          },
+          {
+            "khz": 1150000,
+            "vlvl": 448,
+            "bus_min": 11,
+            "bus": 11,
+            "bus_max": 11,
+            "acd": 2284412925
+          }
+        ]
+      },
+      {
+        "name": "qcom,gpu-pwrlevels-5",
+        "speed_bin": null,
+        "skus": [
+          3,
+          0
+        ],
+        "initial": 13,
+        "levels": [
+          {
+            "khz": 160000,
+            "vlvl": 50,
+            "bus_min": 2,
+            "bus": 2,
+            "bus_max": 2,
+            "acd": 0
+          },
+          {
+            "khz": 222000,
+            "vlvl": 52,
+            "bus_min": 2,
+            "bus": 2,
+            "bus_max": 2,
+            "acd": 0
+          },
+          {
+            "khz": 342000,
+            "vlvl": 56,
+            "bus_min": 2,
+            "bus": 3,
+            "bus_max": 3,
+            "acd": 0
+          },
+          {
+            "khz": 389000,
+            "vlvl": 60,
+            "bus_min": 2,
+            "bus": 4,
+            "bus_max": 6,
+            "acd": 3358089213
+          },
+          {
+            "khz": 443000,
+            "vlvl": 64,
+            "bus_min": 2,
+            "bus": 4,
+            "bus_max": 6,
+            "acd": 3224264701
+          },
+          {
+            "khz": 525000,
+            "vlvl": 80,
+            "bus_min": 2,
+            "bus": 4,
+            "bus_max": 6,
+            "acd": 3224264701
+          },
+          {
+            "khz": 607000,
+            "vlvl": 128,
+            "bus_min": 4,
+            "bus": 6,
+            "bus_max": 8,
+            "acd": 2821611517
+          },
+          {
+            "khz": 660000,
+            "vlvl": 144,
+            "bus_min": 4,
+            "bus": 6,
+            "bus_max": 8,
+            "acd": 2284609533
+          },
+          {
+            "khz": 734000,
+            "vlvl": 192,
+            "bus_min": 6,
+            "bus": 8,
+            "bus_max": 10,
+            "acd": 2821349373
+          },
+          {
+            "khz": 832000,
+            "vlvl": 224,
+            "bus_min": 7,
+            "bus": 10,
+            "bus_max": 10,
+            "acd": 2284478461
+          },
+          {
+            "khz": 900000,
+            "vlvl": 256,
+            "bus_min": 7,
+            "bus": 10,
+            "bus_max": 10,
+            "acd": 2284478461
+          },
+          {
+            "khz": 967000,
+            "vlvl": 320,
+            "bus_min": 10,
+            "bus": 10,
+            "bus_max": 11,
+            "acd": 2284478461
+          },
+          {
+            "khz": 1050000,
+            "vlvl": 416,
+            "bus_min": 11,
+            "bus": 11,
+            "bus_max": 11,
+            "acd": 2821283837
+          },
+          {
+            "khz": 1100000,
+            "vlvl": 448,
+            "bus_min": 11,
+            "bus": 11,
+            "bus_max": 11,
+            "acd": 2284412925
+          },
+          {
+            "khz": 1200000,
+            "vlvl": 452,
+            "bus_min": 11,
+            "bus": 11,
+            "bus_max": 11,
+            "acd": 2284412925
+          }
+        ]
+      }
+    ]
+  },
+  "firmware": {
+    "gen80000_gmu.bin": {
+      "bytes": 88896,
+      "sha256": "1ad8175e6cd01ea76c64d20b83600038c52dd29844b48d57b11b769b038863a5",
+      "symbol": "native_adreno_firmware_image"
+    },
+    "gen80000_sqe.fw": {
+      "bytes": 111476,
+      "sha256": "30ee3301534f95799d4afaf73864f3c369baa5a5dea8481e7f0cb8cc941f396c",
+      "symbol": "native_adreno_sqe_firmware_image"
+    },
+    "gen80000_aqe.fw": {
+      "bytes": 25044,
+      "sha256": "67562ad5baae3a133c92a6e48a9d1b1a9a867fe2f85b49324e244e963f3b89c5",
+      "symbol": "native_adreno_aqe_firmware_image"
+    },
+    "gen80000_zap.mbn": {
+      "bytes": 12088,
+      "sha256": "06ae284fff4c953bdd0da2e628a28d531cfa6503e6a982fcbc3b7f75cc6b3746",
+      "symbol": "native_adreno_zap_image"
+    }
+  }
+}

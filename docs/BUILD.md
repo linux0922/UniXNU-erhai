@@ -183,10 +183,11 @@ upstream. With every input supplied the chain takes about two minutes on this ho
 
 Two path traps the stages handle for you, worth knowing when one is called directly:
 
-- **`a830` uses the board tree, not the prepared XNU tree.** `~/erhai-a830-s0/tree` carries
-  `drivers/AdrenoMetal` and the `ArmSmmu4K` kit these sources expect; the prepared tree ships a different kit under
-  the same name, which shadows it and makes `NativeAdrenoVm.cpp` report every `ArmSmmu4K*` symbol as undeclared.
-  `--a830-tree` overrides it.
+- **`a830` builds a third tree rather than editing the prepared one.** The driver was written against
+  `ArmSmmu4K@e923329`, needs the `Sm8750Platform` kit and calls the driver `drivers/AdrenoMetal` where the prepared
+  tree says `NativeMetal`. `tools/build` links those into `work/a830/home/tree` — the prepared tree's entries, with
+  the four names replaced — because the archive build and the driver build both insist on that layout. `--a830-tree`
+  skips the construction and uses a tree you prepared yourself.
 - **`display` and `image` share `--tree`,** which is the prepared XNU tree: the display build needs its compile
   records and ABI audit output, and the kernel build needs its `osfmk` headers.
 
@@ -217,7 +218,7 @@ There are two lanes. Pick by what you have, not by what is convenient.
 | Lane | Needs | Produces | Status (2026-12-02) |
 | --- | --- | --- | --- |
 | **A. Hermetic** — upstream `UniXNU` at `upstream.rev` + this repo | macOS 15 runner (Xcode, iPhoneOS SDK), python 3.12 | kernel payload, Metal userspace bundle | works in CI for kernel payload + userspace bundle; **the A830 driver and display sources are still not wired into `board.toml`** |
-| **B. Developer** — `tools/build` on Linux + a known-good base image | Ubuntu/WSL2, LLVM with an Apple target, `~/erhai-a830-s0`, `~/UniXNU`, a base image | archive + `kernel.macho` + image, with an offline verdict | this is how every image in `docs/STATUS.md` was produced, and what `tools/build` automates |
+| **B. Developer** — `tools/build` on Linux | Ubuntu/WSL2, LLVM with an Apple target, a base image (or the parts it would supply) | archive + `kernel.macho` + image, with an offline verdict | this is how every image in `docs/STATUS.md` was produced, and what `tools/build` automates |
 
 ## Inputs only you can supply
 
@@ -264,7 +265,7 @@ Host layout the scripts in `scripts/dev/` assume. Copy them to these paths or se
 | --- | --- |
 | `$HOME/unixnu-pinned/out/erhai/tree` | prepared UniXNU tree (`./unixnu --prepare` from this repo) |
 | `$HOME/erhai-ram-recovery-v2/recovery-local-ufs-touch-nt36536-hid-early-auto` | base image container: UEFI + FAT skeleton + DTB + ADT + Data + trust + a kernel known to boot |
-| `$HOME/erhai-a830-s0` | `libErhaiS9Metal639.a`, `libErhaiPresentDisplay.late.a`, `inputs/`, reference archives |
+| `$HOME/erhai-a830-s0` | optional: a prebuilt A830 home. `tools/build` no longer needs it — it uses `baseline/a830` and `work/inputs/smmu4k` instead — but a full one is still accepted with `--a830-source` |
 | `/opt/unixnu-linux/llvm/bin/clang-24` | LLVM that can target `arm64-apple-ios17.0` |
 
 Shortest path — one command does the four steps below:

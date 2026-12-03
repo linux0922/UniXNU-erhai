@@ -93,44 +93,158 @@ def a830_source(args):
     return Path(args.a830_source or (Path.home() / "erhai-a830-s0"))
 
 
+def a830_overlay(prepared: Path, tree: Path, kits) -> None:
+    """A tree shaped like the board's: the prepared tree plus the kits and driver it lacks.
+
+    `build-adreno830.py` insists on `tree/kits/{ArmSmmu4K,AdrenoPM4,Sm8750Platform}` and
+    `tree/drivers/AdrenoMetal`, and the prepared tree has none of those under those names - it calls
+    the driver NativeMetal, carries no Sm8750Platform kit, and its ArmSmmu4K is a newer commit. Editing
+    the prepared tree would be rude (it is shared) and copying it is wasteful, so this builds a third
+    tree whose entries are links, with the four names replaced by the ones these sources need.
+    """
+    if not prepared.is_dir():
+        raise SystemExit(f"{prepared} is missing: run `tools/build tree` first")
+    tree.mkdir(parents=True, exist_ok=True)
+    for item in prepared.iterdir():
+        if item.name in {"kits", "drivers"}:
+            continue
+        link = tree / item.name
+        if not link.exists():
+            link.symlink_to(item, target_is_directory=item.is_dir())
+    for sub in ("kits", "drivers"):
+        (tree / sub).mkdir(exist_ok=True)
+        for item in (prepared / sub).iterdir():
+            link = tree / sub / item.name
+            if not link.exists():
+                link.symlink_to(item, target_is_directory=item.is_dir())
+    for kit in kits:
+        link = tree / "kits" / kit.name
+        if link.is_symlink() or link.exists():
+            link.unlink()
+        link.symlink_to(Path(kit).resolve(), target_is_directory=True)
+    metal = prepared / "drivers/NativeMetal"
+    if metal.is_dir():
+        link = tree / "drivers/AdrenoMetal"
+        if link.is_symlink() or link.exists():
+            link.unlink()
+        link.symlink_to(metal.resolve(), target_is_directory=True)
+
+
 def make_a830_home(args, archive):
-    """A directory the kernel link can use: the A830 tree, inputs and driver, plus the new archive."""
-    source = a830_source(args)
+    """A directory the kernel link can use: the A830 tree, inputs and driver, plus the new archive.
+
+    `build-erhai-smp8-s9.sh` reads all three from `$ERHAI_A830_HOME`, not from --tree: the driver
+    objects are compiled against the board tree's compile records, so the tree has to be the same one
+    the archive was built with. Each link falls back to what the repository carries when the
+    maintainer directory is absent, which is what makes a first build possible.
+    """
+    prepared = Path(args.tree or (Path.home() / "unixnu-pinned/out/erhai/tree"))
+    legacy = a830_source(args)
+    if not (legacy / "tree").is_dir():
+        legacy = None
     home = Path(args.a830_out).parent / "home"
     home.mkdir(parents=True, exist_ok=True)
-    for name in ("tree", "inputs", "driver"):
+    fetched = Path(args.a830_kits or (Path(args.work) / "smmu4k"))
+    kits = [REPO / "baseline/a830/kits/Sm8750Platform"]
+    if (fetched / "ArmSmmu4K").is_dir():
+        kits.append(fetched / "ArmSmmu4K")
+    overlay = home / "tree"
+    if not legacy and not overlay.exists():
+        print(f"  building a board-shaped tree at {overlay} from {prepared}")
+        a830_overlay(prepared, overlay, kits)
+        # The prepared tree has no components.toml; the driver build uses it as the "this is a
+        # UniXNU tree" marker. baseline/a830 carries the board's own copy.
+        marker = REPO / "baseline/a830/components.toml"
+        if marker.is_file() and not (overlay / "components.toml").exists():
+            (overlay / "components.toml").symlink_to(marker)
+
+    targets = {
+        "tree": legacy / "tree" if legacy else overlay,
+        "inputs": legacy / "inputs" if legacy and (legacy / "inputs").is_dir()
+                  else REPO / "baseline/a830/inputs",
+        "driver": legacy / "driver" if legacy and (legacy / "driver").is_dir()
+                  else REPO / "drivers/Adreno830",
+    }
+    for name, target in targets.items():
         link = home / name
-        if not link.exists() and (source / name).exists():
-            link.symlink_to(source / name, target_is_directory=True)
-    for extra in ("NativeUfsCheckpoints.o",):
-        if (source / extra).exists() and not (home / extra).exists():
-            shutil.copy2(source / extra, home / extra)
+        if link.exists() or not Path(target).is_dir():
+            continue
+        if name == "driver":
+            # A copy, not a link: the driver build writes obj/ inside it and would otherwise leave
+            # build products in the repository.
+            shutil.copytree(Path(target), link)
+        else:
+            link.symlink_to(Path(target).resolve(), target_is_directory=True)
+    # The one link input that has no source of its own here. It used to come from the maintainer
+    # directory; it now ships in baseline/prebuilt so a build does not need that directory at all.
+    target = home / "NativeUfsCheckpoints.o"
+    if not target.exists():
+        candidates = [REPO / "baseline/prebuilt/NativeUfsCheckpoints.o"]
+        if legacy:
+            candidates.append(legacy / "NativeUfsCheckpoints.o")
+        for candidate in candidates:
+            if candidate.is_file():
+                shutil.copy2(candidate, target)
+                break
     shutil.copy2(archive, home / archive.name)
     return home
 
 
 def stage_a830(args):
-    # The archive build needs the *board* tree: it carries drivers/AdrenoMetal and the ArmSmmu4K kit
-    # that matches these sources. The prepared UniXNU tree (--tree, used by display and image) ships a
-    # different kit under the same name and no AdrenoMetal, so passing it here is what made
-    # NativeAdrenoVm.cpp report ArmSmmu4K* symbols as undeclared.
-    source = a830_source(args)
-    tree = Path(args.a830_tree or (source / "tree"))
-    kits = [tree / "kits"]
-    for extra in (args.unixnu, Path.home() / "UniXNU"):
-        if extra:
-            candidate = Path(extra) / "kits"
-            if candidate.is_dir():
-                kits.append(candidate)
-                break
-    command = [PY, "scripts/dev/build-a830-archive.py", "--tree", tree,
-               "--inputs", args.inputs or (source / "inputs"),
-               "--out", args.a830_out]
+    """Compile the A830 archive against a prepared tree and the two kits.
+
+    Three things used to come from a maintainer directory (`~/erhai-a830-s0`) and were not obtainable
+    by anyone else: the Sm8750Platform kit, the firmware input headers, and an ArmSmmu4K checkout at
+    the commit these sources were written for. The first two are now in `baseline/a830/` (BSD-2 and
+    generated headers, no firmware blob), and the third is pinned in `baseline/PIN-SMMU` and fetched
+    by `tools/build inputs`.
+
+    The prepared tree still has to be a *prepared* one: the archive build reads its compile records.
+    `drivers/NativeMetal` is the same code the board tree calls `drivers/AdrenoMetal`.
+    """
+    prepared = Path(args.tree or (Path.home() / "unixnu-pinned/out/erhai/tree"))
+    legacy = a830_source(args)
+    if not (legacy / "tree/kits").is_dir():
+        legacy = None
+    if args.a830_tree:
+        tree = Path(args.a830_tree)
+    elif legacy and (legacy / "tree/kits").is_dir():
+        tree = legacy / "tree"
+        print(f"  using the board tree at {tree} (--a830-source)")
+    else:
+        tree = prepared
+
+    # Order is what resolves the one conflict: the prepared tree also carries an ArmSmmu4K kit, at a
+    # newer commit whose ArmSmmu4KLiveArena this driver cannot initialise. Putting the pinned kit
+    # first means clang finds it first; the tree's copy stays behind it and other kits (AdrenoPM4,
+    # AdrenoFirmware) still come from there.
+    kits = [REPO / "baseline/a830/kits"]
+    fetched = Path(args.a830_kits or (Path(args.work) / "smmu4k"))
+    if (fetched / "ArmSmmu4K").is_dir():
+        kits.append(fetched)
+    else:
+        print(f"  {fetched}/ArmSmmu4K is missing: run `tools/build inputs` (it pins the kit the "
+              f"driver was written against)", file=sys.stderr)
+        return 2
+
+    if (tree / "kits").is_dir():
+        kits.append(tree / "kits")
+
+    inputs = Path(args.inputs) if args.inputs else (REPO / "baseline/a830/inputs")
+    command = [PY, "scripts/dev/build-a830-archive.py", "--tree", str(tree),
+               "--inputs", str(inputs), "--out", args.a830_out]
     for kit in kits:
-        command += ["--kits", kit]
-    metal = source / "tree/drivers/AdrenoMetal"
-    if metal.is_dir():
+        command += ["--kits", str(kit)]
+
+    candidates = [tree / "drivers/NativeMetal", tree / "drivers/AdrenoMetal"]
+    if legacy:
+        candidates.append(legacy / "tree/drivers/AdrenoMetal")
+    metal = next((path for path in candidates if path.is_dir()), None)
+    if metal:
         command += ["--adreno-metal", str(metal)]
+    else:
+        print("  no drivers/NativeMetal in the prepared tree: the accelerator staging step will be "
+              "skipped and baseline/prebuilt/NativeAdrenoAccelerator.late.o will be used", file=sys.stderr)
     return run(command)
 
 
@@ -297,6 +411,19 @@ def stage_container(args):
     return run(check)
 
 
+def build_driver_objects(home: Path) -> int:
+    """Compile the driver's per-source objects into `home/driver/obj`.
+
+    The kernel relink does not compile these itself: `build-erhai-a830-probe.py` expects
+    `$ERHAI_A830_HOME/driver/obj/*.o` to exist and rebuilds only two of them. Nothing in this
+    repository used to create that directory - it came from the maintainer's directory - so a first
+    build failed at "Expected one archive member NativeAdrenoPublish.o".
+    """
+    script = REPO / "drivers/Adreno830/scripts/build-adreno830.py"
+    return run([PY, str(script), "--tree", str(home / "tree"), "--source", str(home / "driver"),
+                "--out", str(home / "driver")])
+
+
 def stage_image(args):
     """Compile the kernel and, when a base image is given, swap it in.
 
@@ -314,6 +441,14 @@ def stage_image(args):
         if (built / "libErhaiS9Metal639.a").is_file():
             home = str(built)
             print(f"using the archive built by the a830 stage: {home}")
+    if home is None:
+        print("no A830 home: run `tools/build a830` first", file=sys.stderr)
+        return 2
+    if not (Path(home) / "driver/obj/NativeAdrenoPublish.o").is_file():
+        print(f"building the driver objects into {home}/driver/obj")
+        code = build_driver_objects(Path(home))
+        if code:
+            return code
     command = [PY, "scripts/build-image.py", "--out", args.out]
     if args.base:
         command += ["--base", args.base]
@@ -503,7 +638,8 @@ def main():
     parser.add_argument("--display-out", default="work/display/libErhaiPresentDisplay.late.a")
     parser.add_argument("--darwinboot", help="DarwinBootPkg/Driver directory (supplies DiagFont.h)")
     parser.add_argument("--a830-source", help="directory holding the A830 tree, inputs and driver (default: ~/erhai-a830-s0)")
-    parser.add_argument("--a830-tree", help="board tree for the archive build (default: <a830-source>/tree)")
+    parser.add_argument("--a830-tree", help="prepared tree for the archive build (default: --tree)")
+    parser.add_argument("--a830-kits", help="directory holding ArmSmmu4K (default: <work>/smmu4k)")
     parser.add_argument("--image", help="image for the verify stage")
     parser.add_argument("--against", help="image accepted on hardware, for comparison")
     parser.add_argument("--donor", help="boot image whose volume structure the container keeps")

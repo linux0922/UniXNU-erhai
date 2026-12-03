@@ -23,6 +23,10 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 BASELINE_REPO = "xuqian-git/UniXNU-erhai"
 REFERENCE_REPO = "Shad0w23333/UniXNU-Pagani_SM8750"
+# The A830 driver was written against this commit of the SMMU kit. Later commits change
+# ArmSmmu4KLiveArena, and NativeAdrenoSmmuMemory.cpp then fails to aggregate-initialise it - which is
+# why the A830 archive build pins the kit instead of taking whatever ../UniXNU has checked out.
+SMMU_REPO = "UniXNU/ArmSmmu4K"
 
 
 def pinned(name):
@@ -48,7 +52,9 @@ def overlay(destination):
     source = REPO / "baseline"
     copied = 0
     for path in source.rglob("*"):
-        if not path.is_file() or path.name in {"PIN", "PIN-PAGANI", "README.md"}:
+        if not path.is_file() or path.name in {"PIN", "PIN-PAGANI", "PIN-SMMU", "README.md"}:
+            continue
+        if path.relative_to(source).parts[0] == "a830":
             continue
         rel = path.relative_to(source)
         target = destination / rel
@@ -84,10 +90,18 @@ def main():
         reference.mkdir()
         fetch(REFERENCE_REPO, pinned("PIN-PAGANI"), reference)
 
+    # <kits>/ArmSmmu4K, because the archive build puts -I on each child of a kits directory.
+    smmu = args.work / "smmu4k" / "ArmSmmu4K"
+    if smmu.exists():
+        shutil.rmtree(smmu)
+    smmu.mkdir(parents=True)
+    fetch(SMMU_REPO, pinned("PIN-SMMU"), smmu)
+
     print("\nuse with:")
     print(f"  --baseline {baseline}")
     if not args.skip_reference:
         print(f"  --reference {args.work / 'reference'}")
+    print(f"  --kits {args.work / 'smmu4k'}   (with baseline/a830/kits)")
     print("\nStill required, and not downloadable here: the iPadOS IPSW, the prepared UniXNU tree")
     print("(./unixnu --prepare), a base image, and the macOS-built GPU addon + trust bundle.")
     return 0

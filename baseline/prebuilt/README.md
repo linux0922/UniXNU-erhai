@@ -1,8 +1,9 @@
 # Prebuilt members
 
-Three members of `libErhaiS9Metal639.a` are not compiled from source here. They are kept in this directory so
-`scripts/dev/build-a830-archive.py` can assemble a complete archive instead of depending on a whole prebuilt 4 MB
-archive whose provenance is otherwise unrecorded.
+Four objects are not compiled from source here. Three are members of `libErhaiS9Metal639.a`; the fourth is a link
+input the kernel build asks for by path. They are kept in this directory so a build can assemble a complete image
+instead of depending on a maintainer directory, or on a whole prebuilt 4 MB archive whose provenance is otherwise
+unrecorded.
 
 | member | bytes | SHA-256 (first 16) | why it is here |
 | --- | --- | --- | --- |
@@ -14,6 +15,17 @@ Everything else — 50 of 53 members — is compiled here: from `drivers/Adreno8
 UniXNU `ArmSmmu4K` kit, and the driver build's fragments (`erhai-a830-frame.inc`, `erhai-a830-scanout.inc`,
 `erhai-a830-present.inc`, `erhai-a830-import.inc`). `original-bindings.o` is generated from the audited ABI plan on
 every build, so it is not stored here.
+
+## `NativeUfsCheckpoints.o` is a link input, not an archive member
+
+| object | bytes | SHA-256 (first 16) | why it is here |
+| --- | --- | --- | --- |
+| `NativeUfsCheckpoints.o` | 394,856 | `abab825136186eb3` | `build-erhai-smp8-s9.sh --ufs-object` links it so the storage driver can report a UFS checkpoint; it is `baseline/drivers/NativeUfs` built with that support on, and the build that produced it is not recorded |
+
+Its base source is in the pinned tree (`baseline/drivers/NativeUfs/NativeUfs.cpp`), so it is not a mystery object, only
+an unrecorded build variant. `tools/build` copies it into the a830 home before the link, which is the same thing
+`make_a830_home` used to take from `~/erhai-a830-s0`. Removing it needs that variant compiled from the pinned source
+with whatever define enables the checkpoint export.
 
 ## `NativeAdrenoMemory.o` used to be here
 

@@ -159,8 +159,21 @@ extern "C" void erhai_dpu_flip_test(char *out, unsigned capacity)
         f"-DERHAI_GPU_PRESENT={int(args.present)}",
     ]))
     firmware = stage / "ErhaiGpuFirmware.o"
-    subprocess.run([record["arguments"][0], "-target", "arm64-apple-ios17.0", "-c",
-                    args.inputs / "ErhaiGpuFirmware.S", "-o", firmware], check=True)
+    # The assembly only .incbin's the GMU firmware blob, which is not redistributable and not part of
+    # this repository. A builder who has `gen80000_gmu.bin` (it ships in Linux's
+    # /lib/firmware/qcom/) can drop an .S next to the inputs and get the object built here; everyone
+    # else falls back to the object in baseline/prebuilt, whose provenance is recorded there.
+    firmware_source = args.inputs / "ErhaiGpuFirmware.S"
+    if firmware_source.is_file():
+        subprocess.run([record["arguments"][0], "-target", "arm64-apple-ios17.0", "-c",
+                        firmware_source, "-o", firmware], check=True)
+    else:
+        prebuilt = Path(__file__).resolve().parents[2] / "baseline/prebuilt/ErhaiGpuFirmware.o"
+        if not prebuilt.is_file():
+            raise SystemExit(f"neither {firmware_source} nor {prebuilt} exists: put "
+                             f"gen80000_gmu.bin + an ErhaiGpuFirmware.S in the inputs directory")
+        shutil.copy2(prebuilt, firmware)
+        print(f"  ErhaiGpuFirmware.o from baseline/prebuilt (no {firmware_source.name} in the inputs)")
 
     objects = sorted((args.driver / "obj").glob("*.o"))
     objects = [path for path in objects if path.name != "NativeAdrenoAccelerator.o"]
@@ -304,8 +317,15 @@ extern "C" void erhai_dpu_flip_test(char *out, unsigned capacity)
         recipe["compile_one"]((record, wifi_source, wifi_object, flags + wifi_include))
         objects.append(wifi_object)
     defined, _ = recipe["symbols"](objects)
-    baseline = set(subprocess.check_output(
-        ["llvm-nm", "-gj", "--defined-only", args.baseline], text=True).splitlines())
+    # The baseline kernel is the one inside the maintainer's base image; it is what tells this stage
+    # which names the running kernel already defines. Without it nothing is renamed, and a collision
+    # shows up in the link instead of here - which is a worse error message but not a wrong image.
+    if args.baseline and Path(args.baseline).is_file():
+        baseline = set(subprocess.check_output(
+            ["llvm-nm", "-gj", "--defined-only", args.baseline], text=True).splitlines())
+    else:
+        print(f"  no baseline kernel at {args.baseline}: symbol isolation is left to the link")
+        baseline = set()
     duplicates = {name for name in baseline if defined.get(name) == "strong"}
     local_hash = "__ZN18NativeAdrenoSha2564hashEPKhmPh"
     if any(not name.startswith(("_ArmSmmu4K", "_Sm8750")) and name != local_hash for name in duplicates):

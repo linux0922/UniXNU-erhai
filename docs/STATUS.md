@@ -56,6 +56,34 @@ without help. Two findings from getting there:
 | `GpuAddonReader.o` | ✅ | `scripts/dev/build-addon-reader.py --tree <prepared tree>` — compiled from `drivers/Adreno830/GpuAddonReader.cpp`; `tools/build image` does it when `--reader` is absent |
 | Prepared UniXNU tree | ⚠️ input | `tools/build tree` — `./unixnu --prepare`, needs network the first time |
 
+### How far a clean environment gets, and where it stops
+
+On 2026-12-03 a fresh `$HOME` was given nothing but this repository, a prepared tree and the three parts a
+base image supplies. It reached:
+
+| step | result |
+| --- | --- |
+| `tools/build inputs` | baseline, reference and the pinned `ArmSmmu4K@e923329` |
+| `tools/build a830` | 53 members, 4,574,792 B — from `baseline/a830` rather than a maintainer directory |
+| `tools/build display` | 4 members, 1,044,024 B |
+| `tools/build adt` / `toml` | 13,528 B / 1,289 B, 42 arguments |
+| driver objects | 56 compiled into `work/a830/home/driver/obj` |
+
+and then stopped in `link-erhai-local-gpu.py`:
+
+```
+FileNotFoundError: …/link-command.json
+```
+
+That file and the 1,006-entry `link.filelist` beside it are a record of **one** original kernel link: the
+exact argument list and object list the accepted kernel was built with. They are not source, and copying
+them in would make every future build depend on a snapshot of somebody's build cache — the opposite of what
+this repository is for. The real fix is to construct that command from the prepared tree instead of replaying
+it, which changes the link itself and therefore needs a device to validate.
+
+Everything before that point used to need `~/erhai-a830-s0`. It now needs only the repository, the pinned
+inputs and a prepared tree.
+
 ### A container without a donor image
 
 The last thing a first-time builder did not have was the container itself: `tools/build container`
