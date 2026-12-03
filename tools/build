@@ -40,7 +40,10 @@ def stage_doctor(args):
     rows.append(("prepared tree", (Path.home() / "unixnu-pinned/out/erhai/tree/scripts").exists(),
                  "tools/build tree"))
     rows.append(("base image", bool(args.base and Path(args.base).exists()),
-                 str(args.base) if args.base else "--base <image with addon+trust>"))
+                 str(args.base) if args.base else "optional: the container skeleton replaces it"))
+    skeleton = REPO / "baseline/container/fat16-140m.bin.gz"
+    rows.append(("container skeleton", skeleton.is_file(), str(skeleton) if skeleton.is_file()
+                 else "missing from the repository"))
     rows.append(("display archive", bool(args.display_archive and Path(args.display_archive).exists()),
                  str(args.display_archive) if args.display_archive else "--display-archive <a>"))
     rows.append(("A830 archive", bool(args.a830_home and (Path(args.a830_home) / "libErhaiS9Metal639.a").exists()),
@@ -71,9 +74,10 @@ def stage_doctor(args):
     width = max(len(name) for name, _, _ in rows)
     for name, ok, detail in rows:
         print(f"  {'ok  ' if ok else 'MISS'} {name:<{width}}  {detail}")
-    print("\nBoth code archives are built here: the A830 archive minus the three members in baseline/prebuilt, and")
-    print("the display archive minus its ABI bindings, which the prepared tree carries. Still an input: the base")
-    print("container's GPU addon, which is signed on macOS. The prefix itself builds here: `tools/build uefi`.")
+    print("\nThe container's structure is in the repository (baseline/container), so a donor image is not needed:")
+    print("`tools/build container --skeleton` assembles from parts. Still inputs: the GPU addon, signed on macOS,")
+    print("and the trust cache, which needs the owner's key. Firmware, DTB, ADT, Data, kernel and both archives")
+    print("build here.")
     return 0
 
 
@@ -198,15 +202,40 @@ def stage_verify(args):
 
 
 def stage_container(args):
-    if not args.donor:
-        print("--donor is required: a boot image whose volume structure is kept", file=sys.stderr)
-        return 2
+    """Assemble an image from parts, with or without a donor.
+
+    With a donor, its structure and every part not replaced is kept. Without one, the repository's
+    skeleton supplies the same structure as an empty volume, so the only things still owed are the
+    firmware, the device tree and the payloads themselves - which is what a first-time builder can
+    produce, unlike a boot image they would need before they could build one.
+    """
     if not args.dtb:
         built = Path(args.dtb_out) / "erhai-splash.dtb"
         if built.is_file():
             args.dtb = str(built)
             print(f"using the splash DTB from the dtb stage: {built}")
-    command = [PY, "scripts/dev/assemble-container.py", "--donor", args.donor, "--out", args.out]
+    skeleton = args.skeleton or str(REPO / "baseline/container/fat16-140m.bin.gz")
+    if args.donor:
+        command = [PY, "scripts/dev/assemble-container.py", "--donor", args.donor, "--out", args.out]
+    else:
+        if not Path(skeleton).is_file():
+            print(f"container needs a donor or the skeleton at {skeleton}", file=sys.stderr)
+            return 2
+        if not args.fd and not args.prefix:
+            built = Path(args.uefi_work) / "recovery-high-ram.fd"
+            if built.is_file():
+                args.fd = str(built)
+                print(f"using the firmware volume from the uefi stage: {built}")
+        if not args.fd and not args.prefix:
+            print("container without --donor needs the firmware: --fd <volume>, --prefix <payload>, "
+                  "or run `tools/build uefi` first", file=sys.stderr)
+            return 2
+        owed = [f"--{name}" for name in ("kernel", "adt", "trust", "data", "addon", "toml", "dtb")
+                if not getattr(args, name)]
+        if owed:
+            print(f"container without --donor needs every payload: {', '.join(owed)}", file=sys.stderr)
+            return 2
+        command = [PY, "scripts/dev/assemble-container.py", "--skeleton", skeleton, "--out", args.out]
     for name in ("kernel", "adt", "trust", "data", "addon", "toml", "prefix", "fd", "dtb"):
         value = getattr(args, name)
         if value:
@@ -222,9 +251,11 @@ def stage_container(args):
 
 
 def stage_image(args):
-    if not args.base:
-        print("--base is required: an image that already carries the GPU addon and its trust bundle", file=sys.stderr)
-        return 2
+    """Compile the kernel and, when a base image is given, swap it in.
+
+    Without --base the stage stops after the kernel and writes it to --out as a payload; `all`
+    then assembles the image around it with the container stage.
+    """
     if not args.display_archive:
         built = Path(args.display_out)
         if built.is_file():
@@ -236,19 +267,23 @@ def stage_image(args):
         if (built / "libErhaiS9Metal639.a").is_file():
             home = str(built)
             print(f"using the archive built by the a830 stage: {home}")
-    command = [PY, "scripts/build-image.py", "--base", args.base, "--out", args.out,
-               "--tree", args.tree or str(Path.home() / "unixnu-pinned/out/erhai/tree"),
-               "--a830-home", home or str(Path.home() / "erhai-a830-s0"),
-               "--baseline", str(Path(args.work) / "baseline"),
-               "--reference", str(Path(args.work) / "reference"),
-               "--display-archive", args.display_archive or "",
-               "--reader", args.reader or ""]
-    if not args.display_archive or not args.reader:
+    command = [PY, "scripts/build-image.py", "--out", args.out]
+    if args.base:
+        command += ["--base", args.base]
+    command += ["--tree", args.tree or str(Path.home() / "unixnu-pinned/out/erhai/tree"),
+                "--a830-home", home or str(Path.home() / "erhai-a830-s0"),
+                "--baseline", str(Path(args.work) / "baseline"),
+                "--reference", str(Path(args.work) / "reference"),
+                "--display-archive", args.display_archive or "",
+                "--reader", args.reader or ""]
+    if not args.display_archive or (args.base and not args.reader):
         print("--display-archive and --reader are required (see docs/BUILD.md)", file=sys.stderr)
         return 2
     code = run(command)
     if code:
         return code
+    if not args.base:
+        return 0  # a payload is not an image; verify-build would read it as a container
     print("\nverify")
     check = [PY, "tools/verify-build", args.out]
     if args.against:
@@ -265,11 +300,17 @@ def stage_all(args):
     and is the slowest thing here.
     """
     # Fail before the slow work: preparing a tree clones upstream and takes minutes, so discovering
-    # at the end that --base was missing wastes all of it.
-    if not args.base or not args.reader:
-        print("all needs --base <image> and --reader <GpuAddonReader.o>; nothing was started",
-              file=sys.stderr)
+    # at the end that the parts were missing wastes all of it.
+    if args.base and not args.reader:
+        print("all with --base needs --reader <GpuAddonReader.o>; nothing was started", file=sys.stderr)
         return 2
+    if not args.base:
+        owed = [f"--{name}" for name in ("addon", "trust", "data", "adt", "toml")
+                if not getattr(args, name)]
+        if owed:
+            print("all without --base assembles the image from parts and needs what a base would "
+                  f"have supplied: {', '.join(owed)}; nothing was started", file=sys.stderr)
+            return 2
     skipped = []
     skip = {name.strip() for name in (args.skip or "").split(",") if name.strip()}
 
@@ -326,7 +367,18 @@ def stage_all(args):
     else:
         note("uefi", "no --uefi/--iomem")
 
-    code = stage_image(args)
+    if args.base:
+        code = stage_image(args)
+    else:
+        # No base: the kernel is still built here, then the container stage wraps it with the
+        # repository skeleton and the firmware the uefi stage produced.
+        final = args.out
+        args.out = str(Path(args.work) / "payload/kernel.macho")
+        code = stage_image(args)
+        if code == 0:
+            args.kernel = args.out
+            args.out = final
+            code = stage_container(args)
 
     if skipped:
         print("\nskipped: " + "; ".join(skipped))
@@ -380,6 +432,8 @@ def main():
     parser.add_argument("--image", help="image for the verify stage")
     parser.add_argument("--against", help="image accepted on hardware, for comparison")
     parser.add_argument("--donor", help="boot image whose volume structure the container keeps")
+    parser.add_argument("--skeleton", help="empty volume used when there is no donor "
+                                           "(default: baseline/container/fat16-140m.bin.gz)")
     parser.add_argument("--kernel", help="kernel payload for the container stage")
     parser.add_argument("--adt", help="ADT payload")
     parser.add_argument("--trust", help="trust cache payload")

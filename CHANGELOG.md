@@ -2,6 +2,26 @@
 
 Not every commit — the changes a user of this repository would notice.
 
+## 2026-12-03
+
+**A container can be assembled without owning a bootable image.**
+
+- `tools/build container --skeleton baseline/container/fat16-140m.bin.gz` keeps every directory entry
+  and long-filename record of the 140 MiB FAT16 volume, with all seven files at zero bytes. The donor
+  is now optional; what a build still owes is the firmware, the DTB and the payloads.
+- `baseline/container/bootshim-480.bin` is the 480-byte stub that precedes the firmware volume. It
+  records the volume size it was linked for at `0x1c0`, and the assembler refuses an `--fd` whose size
+  disagrees instead of producing an image that loads and then reads past the firmware.
+- `tools/build image` without `--base` compiles the kernel and writes it as a payload; `tools/build all`
+  chains that with the container stage when `--addon`, `--trust`, `--data`, `--adt` and `--toml` are
+  given. With `--base` both behave as before.
+- `scripts/dev/make-container-skeleton.py` regenerates the skeleton from any image this project
+  produced and refuses to write one that still has a file with a size or a cluster.
+
+Assembling the current image's own parts into the skeleton reproduces it part for part — six payloads
+identical, DTB identical, boot arguments identical, `structural checks passed` — and two runs give
+the same bytes. Not booted.
+
 ## 2026-12-02
 
 **One command builds the kernel and the image.**

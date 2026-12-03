@@ -49,8 +49,29 @@ without help. Two findings from getting there:
 | Offline verdict | ✅ | `tools/verify-build IMG --against <baseline.img>` |
 | DTB | ✅ | `tools/build dtb --setup-boot <img>` — plain `9201ea6c…` for the firmware, `3e9a29d8…` with the splash reservation for the image |
 | UEFI prefix | ✅ | `tools/build uefi` — 2,785,280-byte volume with `_FVH` at 40, built on Linux |
-| Base container parts | ⚠️ input | the GPU addon is signed on macOS and the trust cache needs the owner key |
+| Container structure | ✅ | `baseline/container/fat16-140m.bin.gz` — the 140 MiB FAT16 volume with every name kept and every file empty; `--skeleton` assembles without a donor image |
+| GPU addon + trust cache | ⚠️ input | the addon is signed on macOS and the trust cache needs the owner key |
 | `GpuAddonReader.o`, prepared tree | ⚠️ input | one prebuilt object and a prepared UniXNU checkout |
+
+### A container without a donor image
+
+The last thing a first-time builder did not have was the container itself: `tools/build container`
+wanted a donor image, and the only way to get one was to already have built one. That is closed by
+`baseline/container/fat16-140m.bin.gz` — the same 140 MiB FAT16 volume with its label, directories
+and long-filename records intact and every file at zero bytes — plus `bootshim-480.bin`, the 480-byte
+stub that carries the firmware volume size it was linked for.
+
+Checked by assembling the current image's own parts (kernel, ADT, trust cache, Data seed, addon,
+`unixnu.toml`, firmware volume, DTB) into the skeleton and comparing with the image they came from:
+
+```
+parts 6/6 same   DTB same (44 reserved-memory entries)   boot arguments same
+verdict: structural checks passed
+```
+
+Two runs from the same parts give the same bytes (`13b1e198…`), so the assembly is deterministic.
+The image has **not** been booted; what is proven is that the structure it produces is the structure
+the donor path produces, part for part.
 
 **Proven:** an image whose kernel and A830 archive both come from this repository builds, and the packaging is
 byte-checked. **Not proven:** that the current image boots — the last hardware run was image `46f277ac…`

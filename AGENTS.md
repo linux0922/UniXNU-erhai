@@ -43,6 +43,10 @@ the one in `docs/BUILD.md`.
    reports the stages it skipped. `--skip inputs,tree` resumes from a prepared tree.
    A rebuilt firmware volume goes in with `tools/build container --fd <volume> --donor <image>: the EDK2 build emits
    the volume alone, and the image prefix is a 480-byte boot stub followed by that volume.
+   With no image to start from, run `tools/build image` without `--base` (it writes the kernel payload) and
+   `tools/build container --skeleton baseline/container/fat16-140m.bin.gz --fd <volume> --dtb <splash dtb>
+   --kernel <payload> --adt <adt> --trust <trust> --data <data> --addon <addon> --toml <unixnu.toml>`;
+   `tools/build all` chains the two when those five parts are given instead of `--base`.
 6. Read the verdict. `FAIL` means do not copy the image to a device: a dropped boot argument, a changed payload or
    missing symbols. `NOTE ... changed on purpose?` is a decision for the user, not for you.
 9. Optional, before any device session: `tools/verify_image.py <base> <image>` confirms only the kernel entry differs.

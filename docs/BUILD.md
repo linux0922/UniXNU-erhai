@@ -46,15 +46,34 @@ without the driver build's fragments links fine and is missing functions.
 
 ## Assembling a container from parts
 
+Two ways in. With a donor, its structure and every part not replaced is kept:
+
 ```bash
 tools/build container --donor <base.img> --kernel work/build/kernel.compressed \
     --out out/erhai.img
 ```
 
-`--donor` supplies the volume structure (including long-file-name entries) and every part you do not
-replace; `--kernel/--adt/--trust/--data/--addon/--toml/--dtb` replace individual parts, and each replacement is read
-back from the new volume and hash-checked before the image is written. For the firmware, `--fd` takes the raw volume
-the EDK2 build produces and prepends the donor's 480-byte boot stub, while `--prefix` takes a complete payload.
+Without one, `baseline/container/fat16-140m.bin.gz` supplies the same structure as an empty volume,
+so a first-time builder does not need an image that already boots:
+
+```bash
+tools/build container --skeleton baseline/container/fat16-140m.bin.gz \
+    --fd work/uefi/recovery-high-ram.fd --dtb work/dtb/erhai-splash.dtb \
+    --kernel work/payload/kernel.macho --adt <adt> --trust <trust> --data <data> \
+    --addon <addon> --toml <unixnu.toml> --out out/erhai.img
+```
+
+`--kernel/--adt/--trust/--data/--addon/--toml/--dtb` replace individual parts in both modes, and
+each replacement is read back from the new volume and hash-checked before the image is written. The
+skeleton carries nothing to fall back on, so it requires every one of them, plus the firmware
+(`--fd`, or `--prefix` for a whole payload) and the device tree. For the firmware, `--fd` takes the
+raw volume the EDK2 build produces and prepends the 480-byte boot stub from
+`baseline/container/bootshim-480.bin`; the stub's recorded volume size is checked against what it is
+given, because a mismatch loads and then reads past the firmware.
+
+`tools/build image` without `--base` stops after the kernel and writes it as a payload, which is the
+input the second form above wants; `tools/build all` chains the two when `--addon`, `--trust`,
+`--data`, `--adt` and `--toml` are supplied instead of `--base`.
 
 ## Building the UEFI prefix
 
@@ -117,6 +136,19 @@ tools/build image --base <image with addon+trust> --reader <GpuAddonReader.o> \
 fastboot boot out/erhai.img
 ```
 
+Without a base image, the last two steps become a payload and an assembly:
+
+```bash
+tools/build image --out work/payload/kernel.macho --reader <GpuAddonReader.o>   # kernel only
+tools/build container --skeleton baseline/container/fat16-140m.bin.gz \
+    --fd work/uefi/recovery-high-ram.fd --dtb work/dtb/erhai-splash.dtb \
+    --kernel work/payload/kernel.macho --adt <adt> --trust <trust> --data <data> \
+    --addon <addon> --toml <unixnu.toml> --out out/erhai.img --against <accepted image>
+```
+
+`tools/build all` does either chain: give it `--base`, or give it the five parts a base would have
+supplied and it compiles the payload and assembles around it.
+
 `tools/build all` runs those in order and skips, by name, any stage whose inputs are missing. Add
 `--skip inputs,tree` when the tree is already prepared — that is the slowest step and the only one that clones
 upstream. With every input supplied the chain takes about two minutes on this host.
@@ -143,9 +175,10 @@ the A830 side: 49 members compile from `drivers/Adreno830` plus the board tree's
 `Adreno830Start.cpp` and `NativeAdrenoMemory.cpp` are composed with the driver build's fragments before compiling —
 `--no-compose` compiles the plain files instead, which is only useful for showing the difference.
 
-One input is still not produced by this repository: the base image container (UEFI prefix, DTB, ADT, Data, GPU addon,
-trust cache). Both code archives are now built here. `doctor` reports the container as missing rather than failing
-later inside the link.
+Two parts are still not produced by this repository: the **GPU addon** (signed with the iPhoneOS SDK,
+so macOS only) and the **trust cache** (the owner's key). Everything else in the container is built
+here: the volume structure, the firmware volume, the DTB, the ADT, the Data seed and the kernel.
+`doctor` names the two rather than failing later inside the link.
 
 The display archive needs two things the tree supplies: `OriginalLegacyFramebufferABI.h` and `original-bindings.S`,
 which are the output of auditing the original kernelcache. Rebuilding the archive works from those; rebuilding *the

@@ -72,8 +72,10 @@ def require(name, path, kind="dir"):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--base", type=Path, required=True, help="image with addon + trust already inside")
-    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--base", type=Path,
+                        help="image with addon + trust already inside; omit to emit the kernel payload only")
+    parser.add_argument("--out", type=Path, required=True,
+                        help="image path, or the kernel payload path when --base is omitted")
     parser.add_argument("--tree", type=Path, required=True, help="prepared UniXNU tree (<repo>/unixnu --prepare)")
     parser.add_argument("--a830-home", type=Path, required=True, help="dir with libErhaiS9Metal639.a, inputs/, driver/")
     parser.add_argument("--baseline", type=Path, required=True, help="device tree from scripts/fetch-inputs.py")
@@ -90,7 +92,12 @@ def main():
     args = parser.parse_args()
 
     print("inputs")
-    base = require("base image", args.base, "file")
+    # The base image is a source of parts, not a source of code: the kernel is compiled here either
+    # way. Without it the build stops after the kernel and hands the payload to `tools/build
+    # container`, which can assemble a complete image around it from the repository's skeleton.
+    base = require("base image", args.base, "file") if args.base else None
+    if base is None:
+        print("  skip  base image          no --base: emitting the kernel payload only")
     tree = require("unixnu tree", args.tree)
     a830 = require("A830 archive home", args.a830_home)
     baseline = require("baseline device tree", args.baseline)
@@ -108,9 +115,9 @@ def main():
     require("A830 object archive", archive, "file")
     if not (tree / "scripts").exists():
         raise SystemExit("prepared tree looks incomplete: run ./unixnu --prepare first")
-    print(f"  base    sha256 {sha256(base)}")
+    print(f"  base    sha256 {sha256(base)}" if base else "  base    none (payload only)")
     source_digest = tree_digest([driver, REPO / "scripts/dev", REPO / "baseline"],
-                                extra=[sha256(base), sha256(display), args.flags])
+                                extra=[sha256(base) if base else "no-base", sha256(display), args.flags])
     print(f"  sources sha256 {source_digest}")
     print(f"  display sha256 {sha256(display)}")
 
@@ -149,6 +156,19 @@ def main():
         raise SystemExit(f"no kernel.compressed in {candidate}")
 
     args.out.parent.mkdir(parents=True, exist_ok=True)
+    if base is None:
+        payload = args.out
+        payload.write_bytes(compressed.read_bytes())
+        print("\nresult")
+        print(f"  payload  {payload}  {payload.stat().st_size} bytes")
+        print(f"  sha256   {sha256(payload)}")
+        print(f"  kernel   {sha256(compressed)}")
+        print(f"  inputs   {source_digest}")
+        print("\nNext: tools/build container --skeleton baseline/container/fat16-140m.bin.gz \\")
+        print("          --kernel <payload> --adt <adt> --trust <trust> --data <data> \\")
+        print("          --addon <addon> --toml <unixnu.toml> --fd <firmware volume> --dtb <erhai-splash.dtb>")
+        return 0
+
     print("\npackage")
     pack = subprocess.run([sys.executable, str(PACKER), "--base", str(base),
                            "--kernel", str(compressed), "--output", str(args.out)],

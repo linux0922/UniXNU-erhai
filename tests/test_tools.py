@@ -31,6 +31,7 @@ def load(path: Path, name: str):
 verify_build = load(REPO / "tools/verify-build", "verify_build")
 prepare_dtb = load(REPO / "scripts/prepare-erhai-dtb.py", "prepare_erhai_dtb")
 compare_archive = load(REPO / "tools/compare-archive", "compare_archive")
+from fatimg import Fat  # noqa: E402  (sys.path is set above)
 
 
 def fdt(structure: bytes, strings: bytes) -> bytes:
@@ -106,6 +107,39 @@ class IsolationPrefix(unittest.TestCase):
         stripped, count = compare_archive.normalise(names)
         self.assertEqual(stripped, {"_Sm8750BcmCommand", "_erhai_gpu_present"})
         self.assertEqual(count, 1)
+
+
+class ContainerSkeleton(unittest.TestCase):
+    """The skeleton is what lets a build start without an image that already boots.
+
+    It is also the one binary in the repository whose *emptiness* is the point: if a file kept a
+    size or a cluster, `assemble-container.py` would hand the loader stale bytes in place of a
+    payload nobody supplied, and the image would still pass every structural check.
+    """
+
+    def test_lists_every_payload_name_with_nothing_in_them(self):
+        import gzip
+        fat = gzip.decompress((REPO / "baseline/container/fat16-140m.bin.gz").read_bytes())
+        self.assertEqual(len(fat), 140 * 1024 ** 2)
+        volume = Fat(fat)
+        for path in ("/EFI/UniXNU/unixnu.toml",
+                     "/EFI/UniXNU/Payloads/kernel.macho",
+                     "/EFI/UniXNU/Payloads/kernel.macho.adt",
+                     "/EFI/UniXNU/Payloads/kernel.macho.trustcache",
+                     "/EFI/UniXNU/Payloads/data.dbrdisk",
+                     "/EFI/UniXNU/Payloads/kernel.macho.gpuaddon"):
+            node = volume.lookup(path)
+            self.assertIsNotNone(node, path)
+            self.assertEqual(node["size"], 0, path)
+            self.assertEqual(node["cluster"], 0, path)
+
+    def test_boot_stub_records_the_volume_size_it_was_linked_for(self):
+        # A stub built for another volume loads, then reads past the firmware: a black screen with
+        # nothing on it to explain why. The assembler compares this field with its --fd.
+        shim = (REPO / "baseline/container/bootshim-480.bin").read_bytes()
+        self.assertEqual(len(shim), 480)
+        self.assertEqual(shim[56:60], b"ARMd")
+        self.assertEqual(struct.unpack_from("<I", shim, 0x1C0)[0], 0x2A8000)
 
 
 if __name__ == "__main__":

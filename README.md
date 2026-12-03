@@ -25,13 +25,18 @@ tools/build image --base <镜像> \
     --against <已实机验收的镜像>   # 构建完自动给离线判定
 ```
 
+手里没有可用的 donor 镜像也能开始：镜像容器的卷结构由仓库自带的空卷骨架提供，`tools/build image` 不带
+`--base` 时只产内核 payload，再由 `tools/build container --skeleton` 连同固件、DTB 和各零件组装成镜像。
+需要自己准备的内容因此在「自己的 IPSW + 两个可搬运零件（GPU addon、信任清单）」这一层，不再要求先有一份
+能启动的镜像。两种路径见 [docs/BUILD.md](docs/BUILD.md#assembling-a-container-from-parts)。
+
 | 阶段 | 状态 | 说明 |
 | --- | --- | --- |
 | 内核 | ✅ 一条命令 | 从 `drivers/` 编译 A830 驱动、Wi-Fi/PCIe 平台层，重链并预链接 |
 | 输入拉取 | ✅ | 按 `baseline/PIN` 取基线树与 Pagani 参考，带 `inputs` 指纹 |
 | 系统卷 | ✅ | `scripts/prepare-gpu-ufs.py` 从你自己的 IPSW 生成 |
 | UEFI 前缀 | ✅ 一条命令 | `tools/build uefi`；需 EDK2 树、编译好的 BaseTools、nasm 与 pytool 依赖 |
-| 镜像容器 | ⚠️ 部分自备 | `tools/build container --fd` 可换前缀并保留卷结构；GPU addon 仍需 macOS 签名，信任清单需所有者私钥 |
+| 镜像容器 | ✅ 结构自带 | `tools/build container --skeleton baseline/container/fat16-140m.bin.gz` 不需要已有镜像；GPU addon 仍需 macOS 签名，信任清单需所有者私钥 |
 | A830 归档 | ✅ 一条命令 | `tools/build a830` 从源码编 49 个成员，4 个无源码的成员放在 `baseline/prebuilt/` 并注明来源 |
 | 显示归档 | ✅ 一条命令 | `tools/build display` 从仓库源码编 3 个成员，ABI 绑定取自准备树里的审计产物 |
 | Metal 插件 | ⚠️ 需 macOS | addon 需要 iPhoneOS SDK 签名 |
@@ -46,7 +51,7 @@ tools/build image --base <镜像> \
 | `tools/build display` | `libErhaiPresentDisplay.late.a`（3 个成员现编，1 个由审计产物汇编） |
 | `tools/build dtb` | 两份 DTB：固件用的 `9201ea6c…`，镜像用的 `3e9a29d8…`（含 `splash_region` 预留） |
 | `tools/build uefi` | `recovery-high-ram.fd`（2,785,280 字节的前缀卷） |
-| `tools/build container` | 从零件组装启动镜像，保留 donor 的卷结构 |
+| `tools/build container` | 从零件组装启动镜像；有 donor 就沿用它的卷结构，没有就用仓库自带的空卷骨架 |
 | `tools/build image` | 编译内核、打包镜像，并自动跑一次离线判定 |
 | `tools/verify-build IMG --against 基线` | 零件、DTB、启动参数、内核符号四项检查 |
 
