@@ -152,7 +152,11 @@ def make_tree(memory_size, random_seed, *, dram_size=0x10000000,
     chosen += [('amfi-only-platform-code', struct.pack('<I', 1))]
     chosen += empty_nvram_proxy()
 
-    memory_map = []
+    # The GPU addon's region first. DarwinBoot fills the placeholder with the address and size it
+    # actually handed to the Metal plugin, and the addon installer looks the region up by name; an
+    # ADT without it boots with the display up and no Metal device. The image that reached the Home
+    # Screen carries all three regions in this order - GpuAddon, PackedRAMDisk, TrustCache.
+    memory_map = [('GpuAddon', bytes(16))]
     if data_ramdisk or packed_data_ramdisk:
         memory_map.append(('PackedRAMDisk' if packed_data_ramdisk else 'RAMDisk', bytes(16)))
     if trust_cache:
@@ -189,7 +193,10 @@ def make_tree(memory_size, random_seed, *, dram_size=0x10000000,
                             ('artwork-device-idiom', b'pad\0'),
                             ('artwork-device-subtype', struct.pack('<I', 2732)),
                             ('artwork-scale-factor', struct.pack('<I', 2)),
-                            ('artwork-display-gamut', b'P3\0'),
+                            # sRGB, not P3: the image that reached the Home Screen with correct
+                            # blue icons carries sRGB here (four bytes, no terminator). With P3 the
+                            # same image renders the App Store and Dock blue as violet.
+                            ('artwork-display-gamut', b'sRGB'),
                             ('compatible-device-fallback', b'iPad6,7\0'),
                             ('thin-bezel', struct.pack('<I', 1))] if ipad_identity else [])]),
         node('arm-io', [('device_type', b'arm-io\0'),

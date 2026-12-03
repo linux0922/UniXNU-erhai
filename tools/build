@@ -134,6 +134,46 @@ def stage_a830(args):
     return run(command)
 
 
+def stage_adt(args):
+    """Generate the guest ADT from board.toml, the way the hardware-tested image was made.
+
+    The values are the ones the image that reached the Home Screen carries: eight MPIDRs, a 3 GiB
+    window, sRGB, no ephemeral-storage property, and the GpuAddon region. The two inputs a
+    repository cannot hold are the per-unit chip id and the root volume UUID, both of which come
+    from the device and the builder's own IPSW.
+    """
+    import tomllib
+    board = tomllib.loads((REPO / "board.toml").read_text())
+    payload = board["payload"]
+    adt = payload.get("adt", {})
+    chip = args.unique_chip_id or os.environ.get("UNIXNU_UNIQUE_CHIP_ID")
+    if not chip:
+        print("adt needs --unique-chip-id (or UNIXNU_UNIQUE_CHIP_ID): without it gethostuuid() "
+              "blocks forever and nothing appears on screen", file=sys.stderr)
+        return 2
+    if not args.root_uuid:
+        print("adt needs --root-uuid: the APFS volume UUID your IPSW produced, written into "
+              "chosen/root-matching so XNU finds the volume", file=sys.stderr)
+        return 2
+    out = Path(args.adt_out)
+    command = [PY, "scripts/make-erhai-adt.py", "--output", str(out),
+               "--dram-size", payload["dram_size"],
+               "--owned-memory-size", adt["owned_memory_size"],
+               "--cpu-regs", adt["cpu_regs"],
+               "--chip-id", adt["chip_id"],
+               "--unique-chip-id", str(chip),
+               "--root-match-volume-uuid", args.root_uuid,
+               # The local-UFS image does not publish ephemeral-storage; the USB lane does.
+               "--omit-ephemeral-storage-property"]
+    for flag, key in (("--ipad-identity", "ipad_identity"),
+                      ("--packed-data-ramdisk", "packed_data_ramdisk"),
+                      ("--trust-cache", "trust_cache")):
+        if adt.get(key):
+            command.append(flag)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    return run(command)
+
+
 def stage_dtb(args):
     if not args.setup_boot:
         print("dtb needs --setup-boot <Linux setup image> (sha 78bd6c55…)", file=sys.stderr)
@@ -305,8 +345,11 @@ def stage_all(args):
         print("all with --base needs --reader <GpuAddonReader.o>; nothing was started", file=sys.stderr)
         return 2
     if not args.base:
-        owed = [f"--{name}" for name in ("addon", "trust", "data", "adt", "toml")
+        owed = [f"--{name}" for name in ("addon", "trust", "data", "toml")
                 if not getattr(args, name)]
+        if not args.adt and not (args.root_uuid and
+                                 (args.unique_chip_id or os.environ.get("UNIXNU_UNIQUE_CHIP_ID"))):
+            owed.append("--adt, or --root-uuid with --unique-chip-id so the adt stage can build it")
         if owed:
             print("all without --base assembles the image from parts and needs what a base would "
                   f"have supplied: {', '.join(owed)}; nothing was started", file=sys.stderr)
@@ -338,6 +381,18 @@ def stage_all(args):
             return code
     else:
         note("dtb", "no --setup-boot")
+
+    if "adt" in skip:
+        note("adt", "--skip")
+    elif args.adt:
+        note("adt", "--adt given")
+    elif args.root_uuid and (args.unique_chip_id or os.environ.get("UNIXNU_UNIQUE_CHIP_ID")):
+        code = stage_adt(args)
+        if code:
+            return code
+        args.adt = args.adt_out
+    else:
+        note("adt", "no --root-uuid/--unique-chip-id")
 
     code = stage_a830(args)
     if code:
@@ -391,6 +446,7 @@ STAGES = {
     "inputs": stage_inputs,
     "tree": stage_tree,
     "a830": stage_a830,
+    "adt": stage_adt,
     "dtb": stage_dtb,
     "uefi": stage_uefi,
     "display": stage_display,
@@ -436,6 +492,12 @@ def main():
                                            "(default: baseline/container/fat16-140m.bin.gz)")
     parser.add_argument("--kernel", help="kernel payload for the container stage")
     parser.add_argument("--adt", help="ADT payload")
+    parser.add_argument("--adt-out", default="work/adt/kernel.macho.adt",
+                        help="where the adt stage writes the guest ADT")
+    parser.add_argument("--root-uuid",
+                        help="APFS volume UUID from your IPSW, for chosen/root-matching")
+    parser.add_argument("--unique-chip-id",
+                        help="per-unit chip serial; defaults to UNIXNU_UNIQUE_CHIP_ID")
     parser.add_argument("--trust", help="trust cache payload")
     parser.add_argument("--data", help="Data seed payload")
     parser.add_argument("--addon", help="GPU addon payload")

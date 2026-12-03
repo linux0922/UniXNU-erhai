@@ -48,6 +48,7 @@ without help. Two findings from getting there:
 | Container assembly | ✅ | `tools/build container --donor base.img --kernel work/build/kernel.compressed` |
 | Offline verdict | ✅ | `tools/verify-build IMG --against <baseline.img>` |
 | DTB | ✅ | `tools/build dtb --setup-boot <img>` — plain `9201ea6c…` for the firmware, `3e9a29d8…` with the splash reservation for the image |
+| Guest ADT | ✅ | `tools/build adt --root-uuid … --unique-chip-id …` — same structure as the shipped ADT (8 MPIDRs, 3 GiB window, sRGB, `GpuAddon` region); only the per-unit chip id and the random seed differ |
 | UEFI prefix | ✅ | `tools/build uefi` — 2,785,280-byte volume with `_FVH` at 40, built on Linux |
 | Container structure | ✅ | `baseline/container/fat16-140m.bin.gz` — the 140 MiB FAT16 volume with every name kept and every file empty; `--skeleton` assembles without a donor image |
 | GPU addon + trust cache | ⚠️ input | the addon is signed on macOS and the trust cache needs the owner key |
@@ -72,6 +73,27 @@ verdict: structural checks passed
 Two runs from the same parts give the same bytes (`13b1e198…`), so the assembly is deterministic.
 The image has **not** been booted; what is proven is that the structure it produces is the structure
 the donor path produces, part for part.
+
+### The generated ADT now matches the shipped one
+
+`tools/build adt` writes the guest ADT from `board.toml`, and comparing it with the ADT inside the current
+image showed three places where the generator had drifted from what actually boots:
+
+| was | is | what it changed |
+| --- | --- | --- |
+| `artwork-display-gamut = P3` | `sRGB` | with P3 the same image renders the App Store and Dock blue as violet |
+| no `GpuAddon` region in `chosen/memory-map` | present, first | the addon installer looks the region up by name; without it the display comes up and backboardd has no Metal device |
+| `ephemeral-storage` always emitted | omitted for local UFS | the shipped ADT does not carry it; the USB lane still passes the flag |
+
+`board.toml` had drifted the same way, and further: `cpus=1`, `cpu_regs="0"` and a 256 MiB window were the
+bring-up values, while every image that reached the Home Screen was built with `cpus=8`, eight MPIDRs and
+`0xc0000000`. A kernel built from the old file would have run one core, asked for a 256 MiB window and passed
+none of the GPU hand-off arguments. Both are now what the hardware-tested image carries, with the old values
+kept in the comments as the fallback.
+
+Checked: `tools/build adt` produces 13,528 bytes, the same size and the same node/property tree as the image,
+with `unique-chip-id` the only value that differs. `tools/verify-build` compares ADTs by structure and reports
+`same structure (per-unit fields differ: random-seed, unique-chip-id)` instead of failing on a hash.
 
 **Proven:** an image whose kernel and A830 archive both come from this repository builds, and the packaging is
 byte-checked. **Not proven:** that the current image boots — the last hardware run was image `46f277ac…`

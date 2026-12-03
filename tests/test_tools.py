@@ -142,5 +142,41 @@ class ContainerSkeleton(unittest.TestCase):
         self.assertEqual(struct.unpack_from("<I", shim, 0x1C0)[0], 0x2A8000)
 
 
+class GuestADT(unittest.TestCase):
+    """The ADT a builder generates cannot be byte-identical to the reference image.
+
+    Its chip serial is per unit and its seed is random, so a hash comparison would fail every
+    honest build. verify-build compares the structure instead, and these are the two rules behind
+    that: a real difference is reported, the two per-unit fields are not.
+    """
+
+    def setUp(self):
+        self.adt = load(REPO / "scripts/make-erhai-adt.py", "make_adt")
+
+    def tree(self, cpu_regs, seed=b"\0" * 64):
+        return self.adt.make_tree(0x10000000, seed, cpu_regs=cpu_regs, ipad_identity=True,
+                                  packed_data_ramdisk=True, trust_cache=True)
+
+    def test_eight_cores_differ_from_one(self):
+        one = verify_build.adt_entries(self.tree([0]))
+        eight = verify_build.adt_entries(self.tree([0, 0x100, 0x200, 0x300, 0x400, 0x500,
+                                                    0x10000, 0x10100]))
+        lines = verify_build.adt_difference(eight, one)
+        self.assertTrue(any("/cpus/" in line for line in lines), lines)
+
+    def test_a_different_seed_and_chip_id_are_not_a_difference(self):
+        first = verify_build.adt_entries(
+            self.adt.make_tree(0x10000000, b"\1" * 64, cpu_regs=[0], unique_chip_id=0x11, chip_id=0x207))
+        second = verify_build.adt_entries(
+            self.adt.make_tree(0x10000000, b"\2" * 64, cpu_regs=[0], unique_chip_id=0x22, chip_id=0x207))
+        self.assertEqual(verify_build.adt_difference(first, second), [])
+
+    def test_a_changed_memory_window_is_a_difference(self):
+        small = verify_build.adt_entries(self.adt.make_tree(0x10000000, b"\0" * 64, cpu_regs=[0]))
+        large = verify_build.adt_entries(self.adt.make_tree(0xC0000000, b"\0" * 64, cpu_regs=[0]))
+        lines = verify_build.adt_difference(large, small)
+        self.assertTrue(any("darwinboot-memory-size" in line for line in lines), lines)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

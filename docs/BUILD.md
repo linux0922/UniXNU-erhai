@@ -127,6 +127,7 @@ tools/build doctor        # lists what is missing, does not guess
 tools/build inputs        # pinned third-party trees (baseline + A830 reference)
 tools/build tree          # ./unixnu --prepare   (once per tree, takes a while)
 tools/build dtb --setup-boot <Linux setup image>   # plain DTB + the one with splash_region
+tools/build adt --root-uuid <APFS volume UUID> --unique-chip-id <chip serial>   # guest ADT
 tools/build a830          # archive, from <a830-source>/tree and the UniXNU kits
 tools/build display --darwinboot <DarwinBootPkg/Driver>   # display archive
 tools/build uefi --uefi <EDK2> --unixnu-dir <UniXNU> --darwinboot-u <DarwinBoot> \
@@ -199,9 +200,11 @@ Git in this repository cannot carry these. A build must stop and name the missin
    volume and the RAM Data seed. Hash every output; the same volume must be used for build and for boot.
 2. **`unique-chip-id`** (a 16-hex-digit per-unit value). `board.toml` marks it `required`; the kernel hangs in
    `gethostuuid()` without it. Never commit it.
-3. **A macOS host** for `scripts/build-erhai-s9-userspace.py` (Metal plugin + Turnip, signed for iOS). Linux
+3. **The root volume UUID** your IPSW produced (`chosen/root-matching`). `scripts/prepare-gpu-ufs.py` prints it;
+   without it XNU never matches the APFS volume it booted from.
+4. **A macOS host** for `scripts/build-erhai-s9-userspace.py` (Metal plugin + Turnip, signed for iOS). Linux
    cannot produce this artifact.
-4. **An unlocked bootloader** on an OPD2413.
+5. **An unlocked bootloader** on an OPD2413.
 
 ## Lane A — hermetic
 

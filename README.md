@@ -50,6 +50,7 @@ tools/build image --base <镜像> \
 | `tools/build a830` | `libErhaiS9Metal639.a`（49 个成员现编，4 个来自 `baseline/prebuilt/`） |
 | `tools/build display` | `libErhaiPresentDisplay.late.a`（3 个成员现编，1 个由审计产物汇编） |
 | `tools/build dtb` | 两份 DTB：固件用的 `9201ea6c…`，镜像用的 `3e9a29d8…`（含 `splash_region` 预留） |
+| `tools/build adt` | `kernel.macho.adt`：8 核、3 GiB 窗口、sRGB、GpuAddon 区；需本机 chip id 与根卷 UUID |
 | `tools/build uefi` | `recovery-high-ram.fd`（2,785,280 字节的前缀卷） |
 | `tools/build container` | 从零件组装启动镜像；有 donor 就沿用它的卷结构，没有就用仓库自带的空卷骨架 |
 | `tools/build image` | 编译内核、打包镜像，并自动跑一次离线判定 |

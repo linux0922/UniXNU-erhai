@@ -22,6 +22,20 @@ Assembling the current image's own parts into the skeleton reproduces it part fo
 identical, DTB identical, boot arguments identical, `structural checks passed` — and two runs give
 the same bytes. Not booted.
 
+**The guest ADT builds here, and `board.toml` says what the hardware was told.**
+
+- `tools/build adt --root-uuid <uuid> --unique-chip-id <serial>` writes the ADT from `board.toml`. Its output
+  is 13,528 bytes, the same size and the same node tree as the shipped ADT; only the per-unit chip id and the
+  random seed differ.
+- Three generator drifts are fixed, each found by comparing with the image instead of trusting the source:
+  `artwork-display-gamut` was `P3` where the image has `sRGB` (wrong blue), `chosen/memory-map` was missing the
+  `GpuAddon` region (display up, no Metal), and `ephemeral-storage` was emitted for an image that does not carry it.
+- `board.toml` had the bring-up values, not the ones that boot: `cpus=1`, `cpu_regs="0"` and a 256 MiB window.
+  It now carries `cpus=8`, eight MPIDRs and `0xc0000000`, plus the GPU hand-off arguments — a kernel built from
+  the old file would have run one core and passed no `sheng-gpu-*` switch at all.
+- `tools/verify-build` compares ADTs by structure, ignoring `random-seed` and `unique-chip-id`, and names what
+  actually moved instead of failing on a hash.
+
 ## 2026-12-02
 
 **One command builds the kernel and the image.**

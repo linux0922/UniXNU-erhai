@@ -68,7 +68,9 @@ class AdtTest(unittest.TestCase):
         self.assertEqual(chosen['dram-base'], bytes(8))
         self.assertEqual(chosen['dram-size'], bytes(8))
         self.assertEqual(chosen['crypto-hash-method'], b'sha2-384\0')
-        self.assertEqual(list(nodes[root + '/chosen/memory-map']), ['name'])
+        # The GPU addon's region is unconditional: the addon installer looks it up by name and the
+        # display comes up without Metal when it is missing.
+        self.assertEqual(list(nodes[root + '/chosen/memory-map']), ['name', 'GpuAddon'])
         # One core by default, no psci without a second one.
         self.assertEqual(nodes[root + '/cpus/cpu0']['reg'], bytes(4))
         self.assertNotIn(root + '/cpus/cpu1', nodes)
@@ -160,8 +162,9 @@ class AdtTest(unittest.TestCase):
         self.assertIn('RAMDisk', only_ramdisk)
         self.assertNotIn('PackedRAMDisk', only_ramdisk)
         self.assertNotIn('TrustCache', only_ramdisk)
-        # Without the flags the map carries nothing but its own name.
-        self.assertEqual(list(tree()['/device-tree/chosen/memory-map']), ['name'])
+        # Without the data/trust flags the map carries only its own name and the GPU addon region.
+        self.assertEqual(list(tree()['/device-tree/chosen/memory-map']), ['name', 'GpuAddon'])
+        self.assertEqual(len(tree()['/device-tree/chosen/memory-map']['GpuAddon']), 16)
 
     def test_cli_and_make_tree_agree(self):
         """main() must not apply its own rules on top of make_tree()."""

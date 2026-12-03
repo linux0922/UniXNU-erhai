@@ -35,6 +35,10 @@ the one in `docs/BUILD.md`.
 6. `tools/build dtb --setup-boot <image>` — produces both DTB artefacts. The firmware build takes the plain one
    (`9201ea6c…`); the image takes the one with `/reserved-memory/splash_region` (`3e9a29d8…`), or the OS may allocate
    over the GOP framebuffer.
+7. `tools/build adt --root-uuid <uuid> --unique-chip-id <serial>` — writes the guest ADT from `board.toml`
+   (8 MPIDRs, 3 GiB window, sRGB, `GpuAddon` region). Both arguments are per-unit: the chip serial comes from
+   `adb shell getprop ro.boot.chipecid`, the UUID from `prepare-gpu-ufs.py`. `verify-build` compares ADTs by
+   structure, so a builder's own ADT is not a diff.
 7. `tools/build uefi --uefi <EDK2> --unixnu-dir <UniXNU> --darwinboot-u <DarwinBoot> --dtb <dtb> --iomem <dump>` —
    builds the firmware volume. It needs `EDK_TOOLS_PATH`, nasm and the pytool packages; `tools/build doctor` lists them.
 8. `tools/build image --base <image> --reader <GpuAddonReader.o> --against <baseline.img>` —
