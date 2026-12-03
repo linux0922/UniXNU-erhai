@@ -75,9 +75,9 @@ def stage_doctor(args):
     for name, ok, detail in rows:
         print(f"  {'ok  ' if ok else 'MISS'} {name:<{width}}  {detail}")
     print("\nThe container's structure is in the repository (baseline/container), so a donor image is not needed:")
-    print("`tools/build container --skeleton` assembles from parts. Still inputs: the GPU addon, signed on macOS,")
-    print("and the trust cache, which needs the owner's key. Firmware, DTB, ADT, Data, kernel and both archives")
-    print("build here.")
+    print("`tools/build container --skeleton` assembles from parts. Still yours to produce: the GPU addon")
+    print("(scripts/build-erhai-s9-userspace.py on macOS, or the macos-15 workflow artifact) and the trust")
+    print("cache (your own key). Firmware, DTB, ADT, loader config, kernel and both archives build here.")
     return 0
 
 

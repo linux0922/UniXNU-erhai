@@ -205,7 +205,8 @@ Git in this repository cannot carry these. A build must stop and name the missin
 3. **The root volume UUID** your IPSW produced (`chosen/root-matching`). `scripts/prepare-gpu-ufs.py` prints it;
    without it XNU never matches the APFS volume it booted from.
 4. **A macOS host** for `scripts/build-erhai-s9-userspace.py` (Metal plugin + Turnip, signed for iOS). Linux
-   cannot produce this artifact.
+   cannot produce this artifact. `.github/workflows/erhai-s9-userspace.yml` runs the same script on `macos-15`
+   and uploads the bundle, so a fork of this repository can produce it without owning a Mac.
 5. **An unlocked bootloader** on an OPD2413.
 
 ## Lane A — hermetic

@@ -52,7 +52,7 @@ without help. Two findings from getting there:
 | Loader config | ✅ | `tools/build toml` — `unixnu.toml` from `board.toml`; the 42 arguments compare equal to the shipped image's, one by one |
 | UEFI prefix | ✅ | `tools/build uefi` — 2,785,280-byte volume with `_FVH` at 40, built on Linux |
 | Container structure | ✅ | `baseline/container/fat16-140m.bin.gz` — the 140 MiB FAT16 volume with every name kept and every file empty; `--skeleton` assembles without a donor image |
-| GPU addon + trust cache | ⚠️ input | the addon is signed on macOS and the trust cache needs the owner key |
+| GPU addon + trust cache | ⚠️ input | the addon builds on macOS (`scripts/build-erhai-s9-userspace.py`, or the `macos-15` workflow artifact); the trust cache needs the owner's key |
 | `GpuAddonReader.o`, prepared tree | ⚠️ input | one prebuilt object and a prepared UniXNU checkout |
 
 ### A container without a donor image

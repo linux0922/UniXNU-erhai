@@ -38,7 +38,7 @@ tools/build image --base <镜像> \
 | 输入拉取 | ✅ | 按 `baseline/PIN` 取基线树与 Pagani 参考，带 `inputs` 指纹 |
 | 系统卷 | ✅ | `scripts/prepare-gpu-ufs.py` 从你自己的 IPSW 生成 |
 | UEFI 前缀 | ✅ 一条命令 | `tools/build uefi`；需 EDK2 树、编译好的 BaseTools、nasm 与 pytool 依赖 |
-| 镜像容器 | ✅ 结构自带 | `tools/build container --skeleton baseline/container/fat16-140m.bin.gz` 不需要已有镜像；GPU addon 仍需 macOS 签名，信任清单需所有者私钥 |
+| 镜像容器 | ✅ 结构自带 | `tools/build container --skeleton baseline/container/fat16-140m.bin.gz` 不需要已有镜像；GPU addon 用 `scripts/build-erhai-s9-userspace.py` 在 macOS 上生成，信任清单用你自己的私钥签 |
 | A830 归档 | ✅ 一条命令 | `tools/build a830` 从源码编 49 个成员，4 个无源码的成员放在 `baseline/prebuilt/` 并注明来源 |
 | 显示归档 | ✅ 一条命令 | `tools/build display` 从仓库源码编 3 个成员，ABI 绑定取自准备树里的审计产物 |
 | Metal 插件 | ⚠️ 需 macOS | addon 需要 iPhoneOS SDK 签名 |
