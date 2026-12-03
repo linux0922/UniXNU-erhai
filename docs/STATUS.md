@@ -116,8 +116,12 @@ trust cache, Data seed and addon same, boot arguments identical one by one, symb
 `structural checks passed`. The kernel differs because it was compiled just now — that is the point
 of the exercise.
 
-Two details worth knowing when reading those numbers:
+Three details worth knowing when reading those numbers:
 
+- `tools/build all --skip inputs,tree` runs the same chain in 43 s and produces an image that differs
+  from the hand-run one **only** in the kernel (compiled again) and the ADT's random seed. That is
+  the comparison that says the orchestration does what the separate stages did, rather than
+  something that merely looks similar.
 - The archive the link uses is not the archive the a830 stage wrote. `build-erhai-smp8-s9.sh` copies
   it into the build directory, adds a 528-byte `UfsCheckpointUnavailable.o` stub, and replaces five
   `ErhaiWifi*`/`ErhaiPcie*`/`ErhaiQmpV7` members with copies recompiled by the triangle path. So the
