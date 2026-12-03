@@ -21,6 +21,12 @@ the same fragments (also for `Adreno830Start.cpp`) instead of shipping a compile
 made the gap visible: 44 of 51 shared members were interface-identical, and the archive's start unit was missing ten
 functions the vendor member had.
 
+**The firmware prefix builds on Linux.** `tools/build uefi` compiles the EDK2 volume (2,785,280 bytes, `_FVH` at 40)
+once the toolchain is in place: a venv with the pytool packages, `nasm`, a compiled `Mu_Basecore/BaseTools` and
+`EDK_TOOLS_PATH`. `tools/build container --fd` then puts it into an image, prepending the donor's 480-byte arm64 boot
+stub — the EDK2 build emits the volume alone, and a bare volume dropped in as `--prefix` produces an image the loader
+cannot read. The result is a rebuild, not a reproduction: 17% of the volume's bytes differ from the shipped one.
+
 **The display archive is built from source as well.** Four members: three compiled here
 (`NativeLegacyDisplay`, `NativeGOPPresenter`, the display probe) and `original-bindings.o` assembled from the `.set`
 aliases the prepared tree already carries. Against the vendor archive, three members are identical and the fourth

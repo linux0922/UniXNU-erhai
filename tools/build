@@ -73,7 +73,7 @@ def stage_doctor(args):
         print(f"  {'ok  ' if ok else 'MISS'} {name:<{width}}  {detail}")
     print("\nBoth code archives are built here: the A830 archive minus the three members in baseline/prebuilt, and")
     print("the display archive minus its ABI bindings, which the prepared tree carries. Still an input: the base")
-    print("container, whose prefix needs an EDK2 build and whose GPU addon is signed on macOS. See docs/BUILD.md.")
+    print("container: the prefix builds here with `tools/build uefi`, the GPU addon inside it is signed on macOS.")
     return 0
 
 
@@ -132,6 +132,23 @@ def stage_verify(args):
     return run(command)
 
 
+def stage_uefi(args):
+    required = {"--uefi": args.uefi, "--unixnu": args.unixnu_dir, "--darwinboot": args.darwinboot_u,
+                "--dtb": args.dtb, "--iomem": args.iomem}
+    missing = [name for name, value in required.items() if not value]
+    if missing:
+        print(f"uefi needs {', '.join(missing)} (see docs/BUILD.md)", file=sys.stderr)
+        return 2
+    python = args.uefi_python or PY
+    if not os.environ.get("EDK_TOOLS_PATH"):
+        print("EDK_TOOLS_PATH is unset: build Mu_Basecore/BaseTools and export it", file=sys.stderr)
+        return 2
+    command = [python, "scripts/build-erhai-uefi.py",
+               "--uefi", args.uefi, "--unixnu", args.unixnu_dir, "--darwinboot", args.darwinboot_u,
+               "--dtb", args.dtb, "--iomem", args.iomem, "--work", args.uefi_work]
+    return run(command)
+
+
 def stage_display(args):
     # The display build needs the prepared UniXNU tree (it carries the ABI audit output and the
     # compile records), not the board tree that the A830 stage uses.
@@ -148,7 +165,7 @@ def stage_container(args):
         print("--donor is required: a boot image whose volume structure is kept", file=sys.stderr)
         return 2
     command = [PY, "scripts/dev/assemble-container.py", "--donor", args.donor, "--out", args.out]
-    for name in ("kernel", "adt", "trust", "data", "addon", "toml"):
+    for name in ("kernel", "adt", "trust", "data", "addon", "toml", "prefix", "fd", "dtb"):
         value = getattr(args, name)
         if value:
             command += [f"--{name}", value]
@@ -224,6 +241,7 @@ STAGES = {
     "inputs": stage_inputs,
     "tree": stage_tree,
     "a830": stage_a830,
+    "uefi": stage_uefi,
     "display": stage_display,
     "container": stage_container,
     "verify": stage_verify,
@@ -244,7 +262,14 @@ def main():
     parser.add_argument("--reader", help="GpuAddonReader.o")
     parser.add_argument("--inputs", help="A830 inputs directory (default: ~/erhai-a830-s0/inputs)")
     parser.add_argument("--unixnu", help="UniXNU checkout that carries the SMMU kit (default: ~/UniXNU)")
-    parser.add_argument("--uefi", help="EDK2 checkout for the UEFI prefix (default: $ERHAI_UEFI)")
+    parser.add_argument("--uefi", default=os.environ.get("ERHAI_UEFI"),
+                        help="EDK2 checkout for the UEFI prefix (default: $ERHAI_UEFI)")
+    parser.add_argument("--unixnu-dir", help="UniXNU checkout at the pinned revision, for the UEFI package")
+    parser.add_argument("--darwinboot-u", help="DarwinBoot checkout at the pinned revision")
+    parser.add_argument("--dtb", help="DTB produced by prepare-erhai-dtb.py")
+    parser.add_argument("--iomem", help="device iomem dump covering 0x8c0000000-0x9c0000000")
+    parser.add_argument("--uefi-work", default="work/uefi", help="staging directory for the UEFI build")
+    parser.add_argument("--uefi-python", help="interpreter with edk2toolext installed (default: this one)")
     parser.add_argument("--a830-out", default="work/a830/libErhaiS9Metal639.a")
     parser.add_argument("--display-out", default="work/display/libErhaiPresentDisplay.late.a")
     parser.add_argument("--darwinboot", help="DarwinBootPkg/Driver directory (supplies DiagFont.h)")
@@ -258,6 +283,8 @@ def main():
     parser.add_argument("--data", help="Data seed payload")
     parser.add_argument("--addon", help="GPU addon payload")
     parser.add_argument("--toml", help="unixnu.toml payload")
+    parser.add_argument("--prefix", help="whole UEFI payload (shim included) to put in front of the image")
+    parser.add_argument("--fd", help="raw firmware volume; the donor's boot shim is prepended")
     args = parser.parse_args()
     return STAGES[args.stage](args)
 

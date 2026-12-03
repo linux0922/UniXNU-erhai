@@ -46,8 +46,9 @@ tools/build container --donor <base.img> --kernel work/build/kernel.compressed \
 ```
 
 `--donor` supplies the volume structure (including long-file-name entries) and every part you do not
-replace; `--kernel/--adt/--trust/--data/--addon/--toml/--prefix/--dtb` replace individual parts. Each
-replacement is read back from the new volume and hash-checked before the image is written.
+replace; `--kernel/--adt/--trust/--data/--addon/--toml/--dtb` replace individual parts, and each replacement is read
+back from the new volume and hash-checked before the image is written. For the firmware, `--fd` takes the raw volume
+the EDK2 build produces and prepends the donor's 480-byte boot stub, while `--prefix` takes a complete payload.
 
 ## Building the UEFI prefix
 
@@ -78,10 +79,21 @@ Two traps worth knowing:
   `BaseTools` (`make -C Mu_Basecore/BaseTools/Source/C`) with `EDK_TOOLS_PATH` pointing at it. Without
   `EDK_TOOLS_PATH` the build dies in `populate_conf_dir` with a `NoneType` path, which says nothing about the cause.
 
-**Where it stops here:** `stuart_update` has to fetch two external dependencies — `Mu-Basetools` (a GitHub release
-tarball) and `mu_nasm` — and that download did not finish within 15 minutes on this host. Until it does, the prefix is
-the one part of the image that is not built from source in this environment. The release URL answers `200`, so this is
-a transfer problem, not a missing artifact.
+**It builds.** `stuart_update` fetches the two external dependencies (`Mu-Basetools` from a GitHub release,
+`mu_nasm`) in about 16 minutes here, after which `build_uefi.py` completes in roughly 90 seconds and writes a
+2,785,280-byte volume with `_FVH` at offset 40.
+
+```bash
+tools/build uefi --uefi <EDK2 checkout> --unixnu-dir <UniXNU> --darwinboot-u <DarwinBoot> \
+    --dtb <erhai.dtb> --iomem <iomem dump> --uefi-python <venv python>
+```
+
+The volume is **not** byte-identical to the one in the current image (`e8d7e77a…` against the image's `5ce4cc2e…`,
+17% of bytes differ — PE timestamps, module ordering and the DTB), so treat it as a rebuild, not a reproduction.
+
+One structural detail worth knowing: the image's prefix is **480 bytes of arm64 boot stub followed by the firmware
+volume**, while the EDK2 build emits the volume alone. `tools/build container --fd <volume>` prepends the donor's stub
+and checks the sizes match; `--prefix` takes a whole payload when you already have one.
 
 ## Quick start
 

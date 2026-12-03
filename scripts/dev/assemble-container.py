@@ -46,7 +46,10 @@ def main():
     parser.add_argument("--data", type=Path)
     parser.add_argument("--addon", type=Path)
     parser.add_argument("--toml", type=Path)
-    parser.add_argument("--prefix", type=Path, help="UEFI payload (default: the donor's)")
+    parser.add_argument("--prefix", type=Path,
+                        help="whole UEFI payload, boot shim included (default: the donor's)")
+    parser.add_argument("--fd", type=Path,
+                        help="raw firmware volume; wrapped with the donor's boot shim")
     parser.add_argument("--dtb", type=Path, help="DTB outside the FAT (default: the donor's)")
     args = parser.parse_args()
 
@@ -71,8 +74,37 @@ def main():
         changed.append(name)
         print(f"  {name:<28} {len(content):>10}  <- {Path(path).name}")
 
-    new_prefix = Path(args.prefix).read_bytes() if args.prefix else prefix
+    # The image's prefix is a 480-byte arm64 boot stub followed by the firmware volume, and the EDK2
+    # build emits the volume alone. Concatenating them here is what makes an --fd build bootable;
+    # dropping a bare volume in as --prefix produces an image the loader cannot read.
+    if args.prefix and args.fd:
+        raise SystemExit("give --prefix or --fd, not both")
+    if args.fd:
+        blob = Path(args.fd).read_bytes()
+        marker = prefix.find(b"_FVH")
+        if marker < 40:
+            raise SystemExit("the donor prefix has no firmware volume header")
+        shim = prefix[:marker - 40]
+        if blob[40:44] != b"_FVH":
+            raise SystemExit(f"{args.fd} is not a firmware volume: no _FVH at offset 40")
+        if len(blob) + len(shim) != len(prefix):
+            raise SystemExit(f"{args.fd} is {len(blob)} bytes; with the donor's {len(shim)}-byte shim "
+                             f"the prefix must be {len(prefix)}, but the result is "
+                             f"{len(blob) + len(shim)}")
+        new_prefix = shim + blob
+        changed.append("prefix")
+        print(f"  {'prefix (fd)':<28} {len(new_prefix):>10}  <- {Path(args.fd).name} + {len(shim)}-byte shim")
+    elif args.prefix:
+        new_prefix = Path(args.prefix).read_bytes()
+        if len(new_prefix) != len(prefix):
+            raise SystemExit(f"--prefix is {len(new_prefix)} bytes; the donor's is {len(prefix)}")
+        changed.append("prefix")
+        print(f"  {'prefix':<28} {len(new_prefix):>10}  <- {Path(args.prefix).name}")
+    else:
+        new_prefix = prefix
     new_dtb = Path(args.dtb).read_bytes() if args.dtb else dtb
+    if args.dtb:
+        print(f"  {'DTB':<28} {len(new_dtb):>10}  <- {Path(args.dtb).name}")
 
     # Verify before writing: the volume must still list the same files with the expected content.
     check = Fat(volume.data)

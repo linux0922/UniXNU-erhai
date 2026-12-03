@@ -47,7 +47,8 @@ without help. Two findings from getting there:
 | Display archive | ✅ | `tools/build display --darwinboot <dir>` — 4 members, three compiled here, bindings assembled from the tree's audit output |
 | Container assembly | ✅ | `tools/build container --donor base.img --kernel work/build/kernel.compressed` |
 | Offline verdict | ✅ | `tools/verify-build IMG --against <baseline.img>` |
-| Base container parts | ⚠️ input | prefix needs an EDK2 build; addon is signed on macOS; trust cache needs the owner key |
+| UEFI prefix | ✅ | `tools/build uefi` — 2,785,280-byte volume with `_FVH` at 40, built on Linux |
+| Base container parts | ⚠️ input | the GPU addon is signed on macOS and the trust cache needs the owner key |
 | `GpuAddonReader.o`, prepared tree | ⚠️ input | one prebuilt object and a prepared UniXNU checkout |
 
 **Proven:** an image whose kernel and A830 archive both come from this repository builds, and the packaging is
@@ -153,9 +154,9 @@ A kernel built against the from-source display archive links, packages and passe
 
 - **Not booted since `46f277ac…`.** Every image after that is "builds and passes structural checks", nothing more.
   `tools/verify-build` says so in its own output.
-- **The display archive is a binary input.** Mixing a new kernel with an older `libErhaiPresentDisplay.late.a` produces
-  images that boot but show nothing new, or boot dark. Building it needs the original kernelcache, which only comes
-  from an IPSW.
+- **The display archive's bindings are not re-derived.** The archive builds here, but `original-bindings.o` comes from
+  the ABI audit stored in the prepared tree; the audit itself needs the original 21H461 kernelcache. Mixing a new
+  kernel with an older `libErhaiPresentDisplay.late.a` produces images that boot but show nothing new, or boot dark.
 - **Byte reproducibility is explained but not achieved.** Two builds from identical inputs differ in 12 bytes, all in
   `__LINKEDIT`: relocation entries whose symbol index moved by 28 while code, data and all 52,232 symbols stayed
   identical. Compare with `tools/compare-kernel`, not with `sha256sum`.
@@ -169,9 +170,9 @@ A kernel built against the from-source display archive links, packages and passe
   the GOP framebuffer. That node was added by a step outside this repository; nothing here inserts it, and the setup
   boot images do not contain it either. A container reassembled with the script's DTB would lose the reservation, so
   `tools/verify-build` flags the difference instead of hiding it.
-- **The UEFI prefix is not built here yet.** Every input for it is present and the DTB reproduces bit-exactly, but
-  `stuart_update` has to fetch `Mu-Basetools` and `mu_nasm` from a GitHub release and that transfer did not finish in
-  15 minutes. The base container therefore still comes from the maintainer's workspace.
+- **The UEFI prefix is rebuilt, not reproduced.** It builds here (`tools/build uefi`, ~90 s once the toolchain is
+  ready), but 17% of its bytes differ from the volume in the shipped image: PE timestamps, module ordering, and the
+  DTB this repository generates. A container assembled with `--fd` is a different firmware, unproven on hardware.
 - **Two behaviours are only testable on hardware.** The 20 s boot-protection window in the backlight guard, and the
   frame-held-by-presenter case above, cannot be exercised by any check in this repository.
 

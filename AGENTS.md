@@ -30,9 +30,13 @@ the one in `docs/BUILD.md`.
    is there and what removes it.
 5. `tools/build display --darwinboot <DarwinBootPkg/Driver>` — compiles the display archive. The ABI bindings are the
    prepared tree's audit output; the audit itself needs the original kernelcache.
-6. `tools/build image --base <image> --reader <GpuAddonReader.o> --against <baseline.img>` —
+6. `tools/build uefi --uefi <EDK2> --unixnu-dir <UniXNU> --darwinboot-u <DarwinBoot> --dtb <dtb> --iomem <dump>` —
+   builds the firmware volume. It needs `EDK_TOOLS_PATH`, nasm and the pytool packages; `tools/build doctor` lists them.
+7. `tools/build image --base <image> --reader <GpuAddonReader.o> --against <baseline.img>` —
    compiles the driver objects, relinks, prelinks, swaps the kernel, and runs `tools/verify-build` on the result.
-   Both archives are picked up automatically if the earlier stages built them; `tools/build all` chains 2–6.
+   Both archives are picked up automatically if the earlier stages built them; `tools/build all` chains 2–7.
+   A rebuilt firmware volume goes in with `tools/build container --fd <volume> --donor <image>: the EDK2 build emits
+   the volume alone, and the image prefix is a 480-byte boot stub followed by that volume.
 6. Read the verdict. `FAIL` means do not copy the image to a device: a dropped boot argument, a changed payload or
    missing symbols. `NOTE ... changed on purpose?` is a decision for the user, not for you.
 8. Optional, before any device session: `tools/verify_image.py <base> <image>` confirms only the kernel entry differs.

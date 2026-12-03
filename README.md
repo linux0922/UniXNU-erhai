@@ -30,7 +30,8 @@ tools/build image --base <镜像> \
 | 内核 | ✅ 一条命令 | 从 `drivers/` 编译 A830 驱动、Wi-Fi/PCIe 平台层，重链并预链接 |
 | 输入拉取 | ✅ | 按 `baseline/PIN` 取基线树与 Pagani 参考，带 `inputs` 指纹 |
 | 系统卷 | ✅ | `scripts/prepare-gpu-ufs.py` 从你自己的 IPSW 生成 |
-| 镜像容器 | ⚠️ 需自备 | UEFI 前缀的输入已齐、DTB 可复现，但 `stuart_update` 拉取 `Mu-Basetools`/`mu_nasm` 在本机未完成；带 addon 与信任清单的 base 镜像仍来自维护者工作区 |
+| UEFI 前缀 | ✅ 一条命令 | `tools/build uefi`；需 EDK2 树、编译好的 BaseTools、nasm 与 pytool 依赖 |
+| 镜像容器 | ⚠️ 部分自备 | `tools/build container --fd` 可换前缀并保留卷结构；GPU addon 仍需 macOS 签名，信任清单需所有者私钥 |
 | A830 归档 | ✅ 一条命令 | `tools/build a830` 从源码编 49 个成员，4 个无源码的成员放在 `baseline/prebuilt/` 并注明来源 |
 | 显示归档 | ✅ 一条命令 | `tools/build display` 从仓库源码编 3 个成员，ABI 绑定取自准备树里的审计产物 |
 | Metal 插件 | ⚠️ 需 macOS | addon 需要 iPhoneOS SDK 签名 |
@@ -43,6 +44,7 @@ tools/build image --base <镜像> \
 | --- | --- |
 | `tools/build a830` | `libErhaiS9Metal639.a`（49 个成员现编，4 个来自 `baseline/prebuilt/`） |
 | `tools/build display` | `libErhaiPresentDisplay.late.a`（3 个成员现编，1 个由审计产物汇编） |
+| `tools/build uefi` | `recovery-high-ram.fd`（2,785,280 字节的前缀卷） |
 | `tools/build container` | 从零件组装启动镜像，保留 donor 的卷结构 |
 | `tools/build image` | 编译内核、打包镜像，并自动跑一次离线判定 |
 | `tools/verify-build IMG --against 基线` | 零件、DTB、启动参数、内核符号四项检查 |
