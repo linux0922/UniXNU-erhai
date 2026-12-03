@@ -45,7 +45,7 @@ without help. Two findings from getting there:
 | A830 archive | ✅ | `tools/build a830` — 53 members: 49 compiled, 1 generated, 3 from `baseline/prebuilt/` |
 | Kernel + packaging | ✅ | `tools/build image` — driver objects, relink, prelink, kernel swap, hashes |
 | Display archive | ✅ | `tools/build display --darwinboot <dir>` — 4 members, three compiled here, bindings assembled from the tree's audit output |
-| Container assembly | ✅ | `tools/build container --donor base.img --kernel work/build/kernel.compressed` |
+| Container assembly | ✅ | `tools/build container --skeleton … --fd … --dtb …`, or `--donor base.img --kernel work/build/kernel.compressed` |
 | Offline verdict | ✅ | `tools/verify-build IMG --against <baseline.img>` |
 | DTB | ✅ | `tools/build dtb --setup-boot <img>` — plain `9201ea6c…` for the firmware, `3e9a29d8…` with the splash reservation for the image |
 | Guest ADT | ✅ | `tools/build adt --root-uuid … --unique-chip-id …` — same structure as the shipped ADT (8 MPIDRs, 3 GiB window, sRGB, `GpuAddon` region); only the per-unit chip id and the random seed differ |

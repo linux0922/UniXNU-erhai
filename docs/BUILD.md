@@ -117,8 +117,9 @@ The volume is **not** byte-identical to the one in the current image (`e8d7e77aâ
 17% of bytes differ â€” PE timestamps, module ordering and the DTB), so treat it as a rebuild, not a reproduction.
 
 One structural detail worth knowing: the image's prefix is **480 bytes of arm64 boot stub followed by the firmware
-volume**, while the EDK2 build emits the volume alone. `tools/build container --fd <volume>` prepends the donor's stub
-and checks the sizes match; `--prefix` takes a whole payload when you already have one.
+volume**, while the EDK2 build emits the volume alone. `tools/build container --fd <volume>` prepends the stub from
+`baseline/container/bootshim-480.bin` (or the donor's, when one is given) and refuses a volume whose size the stub
+was not linked for; `--prefix` takes a whole payload when you already have one.
 
 ## Quick start
 

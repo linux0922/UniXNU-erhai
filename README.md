@@ -19,6 +19,8 @@ tools/build doctor          # 先看这台机器缺什么，缺项直接点名
 tools/build inputs          # 拉取锁定版本的第三方树
 tools/build tree            # 准备 UniXNU 源码树（较慢，每棵树一次）
 tools/build a830            # 从源码编 libErhaiS9Metal639.a（零参数）
+tools/build adt --root-uuid <根卷 UUID> --unique-chip-id <本机 chip id>   # 访客 ADT
+tools/build toml            # unixnu.toml，参数取自 board.toml
 tools/build image --base <镜像> \
     --display-archive <libErhaiPresentDisplay.late.a> \
     --reader <GpuAddonReader.o> --out out/erhai.img \
