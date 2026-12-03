@@ -245,7 +245,17 @@ def link(args, stage):
     common = runpy.run_path(str(scripts / "link-usb-source-kernel.py"))
     objects = args.tree / common["XNU_OBJECTS"]
     archive_name = common["ARCHIVE"]
-    command = json.loads((args.baseline / "link-command.json").read_text())
+    recipe = args.baseline / "link-command.json"
+    if not recipe.is_file():
+        # This profile relinks a kernel from a recorded recipe plus a few objects that live beside the
+        # base image. Saying so is more useful than a FileNotFoundError three frames down.
+        raise SystemExit(
+            f"{recipe} is missing.\n"
+            "The desktop profile relinks the kernel with a recorded link recipe and objects kept in the base\n"
+            "image directory: link-command.json, link.filelist, bsd_init.o, NativeUfs.o and the USB/touch\n"
+            "objects built for that image. Point --baseline at such a directory, or use a profile that does\n"
+            "not relink (--auto-s9 --s9-readback without --gpu-addon-install).")
+    command = json.loads(recipe.read_text())
     original_list = Path(command[command.index("-filelist") + 1])
     filelist = original_list.read_text().splitlines()
     if args.standard_gpu_permissions:

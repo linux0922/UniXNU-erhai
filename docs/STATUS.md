@@ -76,10 +76,15 @@ FileNotFoundError: …/link-command.json
 ```
 
 That file and the 1,006-entry `link.filelist` beside it are a record of **one** original kernel link: the
-exact argument list and object list the accepted kernel was built with. They are not source, and copying
-them in would make every future build depend on a snapshot of somebody's build cache — the opposite of what
-this repository is for. The real fix is to construct that command from the prepared tree instead of replaying
-it, which changes the link itself and therefore needs a device to validate.
+exact argument list and object list the accepted kernel was built with. Copying them in would not be enough
+either — the same directory supplies `bsd_init.o` (patched, and different from the tree's copy), `NativeUfs.o`,
+and the USB/touch objects this profile links. Those are artefacts of the earlier USB-boot lane; rebuilding them
+from source is a project of its own, and the result would need a device to validate.
+
+So the honest statement of the boundary: the desktop profile relinks a kernel around objects kept next to a
+base image. Everything else — both archives, the ADT, the loader config, the DTB, the firmware, the container —
+builds from this repository. A clean environment reaches the link and stops there with a message that names the
+missing recipe.
 
 Everything before that point used to need `~/erhai-a830-s0`. It now needs only the repository, the pinned
 inputs and a prepared tree.
