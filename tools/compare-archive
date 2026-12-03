@@ -76,7 +76,7 @@ def normalise(names):
     looks like "one symbol gained, one lost" and hides the differences that mean something.
     """
     stripped = {name.replace(ISOLATION, "_", 1) for name in names}
-    return stripped, len(names) - len(stripped)
+    return stripped, sum(1 for name in names if ISOLATION in name)
 
 
 def symbols(nm, path):

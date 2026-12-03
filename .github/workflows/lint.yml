@@ -34,3 +34,5 @@ jobs:
           python tools/inspect-image --help > /dev/null || true
       - name: Archive manifest matches its own hashes
         run: python tools/check-a830 | tail -5
+      - name: Parser tests
+        run: python tests/test_tools.py

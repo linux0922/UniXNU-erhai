@@ -89,6 +89,15 @@ def add_splash(dtb: bytes) -> bytes:
         struct.unpack_from(">10I", dtb)
     if magic != 0xd00dfeed or total != len(dtb):
         raise ValueError("Not a flattened device tree")
+    # The fragment references the existing strings by offset, so those offsets have to be the ones
+    # the pinned DTB uses. A different DTB would otherwise get two properties pointing at whatever
+    # happens to sit there.
+    _, _, _, off_strings, _, _, _, _, size_strings, _ = struct.unpack_from(">10I", dtb)
+    for name, offset in (("reg", 141), ("label", 0x7B0)):
+        start = off_strings + offset
+        if dtb[start:start + len(name) + 1] != name.encode() + b"\0" or offset >= size_strings:
+            raise ValueError(f"the DTB does not carry {name!r} at strings offset {offset}: "
+                             "this insertion only applies to the pinned device tree")
     body = bytearray(dtb)
     cursor, end = off_struct, off_struct + size_struct
     stack, insert_at = [], None
