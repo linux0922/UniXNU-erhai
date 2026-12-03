@@ -9,6 +9,23 @@ the Android/Ubuntu install and the boot chain stay untouched. A reboot returns t
 - USB cable and a host with `fastboot`
 - The image you built (see `docs/BUILD.md`) or received
 
+## Before you boot
+
+Run the offline check first; it costs seconds and catches the failures that otherwise show up as a black screen:
+
+```bash
+tools/verify-build out/erhai.img --against <the image that last booted>
+```
+
+A `FAIL` means do not copy it to the device. The lines that matter most:
+
+| line | why it matters |
+| --- | --- |
+| `FAIL critical argument dropped: …` | a switch the working image needed is gone — typically a black panel |
+| `FAIL reservation lost: splash_region` | the device tree no longer keeps the OS off the GOP framebuffer |
+| `FAIL no symbols for …` | the code behind a switched-on feature is not in the kernel |
+| `NOTE critical argument changed on purpose?` | deliberate change; decide, do not ignore |
+
 ## Boot
 
 ```bash
