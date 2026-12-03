@@ -100,6 +100,9 @@ and checks the sizes match; `--prefix` takes a whole payload when you already ha
 ```bash
 tools/build doctor        # lists what is missing, does not guess
 tools/build inputs        # pinned third-party trees (baseline + A830 reference)
+tools/build dtb --setup-boot <Linux setup image>
+                          # two artefacts: the plain DTB the firmware build expects, and the one
+                          # with /reserved-memory/splash_region that belongs in the image
 tools/build tree          # ./unixnu --prepare   (once per tree, takes a while)
 tools/build a830          # no arguments: compiles the archive from ~/erhai-a830-s0 and ~/UniXNU
 tools/build display --darwinboot <DarwinBootPkg/Driver>   # compiles the display archive

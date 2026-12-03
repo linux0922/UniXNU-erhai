@@ -132,7 +132,32 @@ def stage_verify(args):
     return run(command)
 
 
+def stage_dtb(args):
+    if not args.setup_boot:
+        print("dtb needs --setup-boot <Linux setup image> (sha 78bd6c55…)", file=sys.stderr)
+        return 2
+    out = Path(args.dtb_out)
+    out.mkdir(parents=True, exist_ok=True)
+    for extra, name in (([], "erhai.dtb"), (["--splash"], "erhai-splash.dtb")):
+        command = [PY, "scripts/prepare-erhai-dtb.py", "--setup-boot", args.setup_boot,
+                   "--output", str(out / name)] + extra
+        if (out / name).exists():
+            print(f"  {name} exists, skipping")
+            continue
+        code = run(command)
+        if code:
+            return code
+    print(f"\nplain  {out / 'erhai.dtb'}   (firmware input)")
+    print(f"splash {out / 'erhai-splash.dtb'}   (image DTB: reserves the GOP framebuffer)")
+    return 0
+
+
 def stage_uefi(args):
+    if not args.dtb:
+        built = Path(args.dtb_out) / "erhai.dtb"
+        if built.is_file():
+            args.dtb = str(built)
+            print(f"using the plain DTB from the dtb stage: {built}")
     required = {"--uefi": args.uefi, "--unixnu": args.unixnu_dir, "--darwinboot": args.darwinboot_u,
                 "--dtb": args.dtb, "--iomem": args.iomem}
     missing = [name for name, value in required.items() if not value]
@@ -164,6 +189,11 @@ def stage_container(args):
     if not args.donor:
         print("--donor is required: a boot image whose volume structure is kept", file=sys.stderr)
         return 2
+    if not args.dtb:
+        built = Path(args.dtb_out) / "erhai-splash.dtb"
+        if built.is_file():
+            args.dtb = str(built)
+            print(f"using the splash DTB from the dtb stage: {built}")
     command = [PY, "scripts/dev/assemble-container.py", "--donor", args.donor, "--out", args.out]
     for name in ("kernel", "adt", "trust", "data", "addon", "toml", "prefix", "fd", "dtb"):
         value = getattr(args, name)
@@ -241,6 +271,7 @@ STAGES = {
     "inputs": stage_inputs,
     "tree": stage_tree,
     "a830": stage_a830,
+    "dtb": stage_dtb,
     "uefi": stage_uefi,
     "display": stage_display,
     "container": stage_container,
@@ -262,6 +293,8 @@ def main():
     parser.add_argument("--reader", help="GpuAddonReader.o")
     parser.add_argument("--inputs", help="A830 inputs directory (default: ~/erhai-a830-s0/inputs)")
     parser.add_argument("--unixnu", help="UniXNU checkout that carries the SMMU kit (default: ~/UniXNU)")
+    parser.add_argument("--setup-boot", help="Linux setup boot image the DTB is extracted from")
+    parser.add_argument("--dtb-out", default="work/dtb", help="directory for the two DTB artefacts")
     parser.add_argument("--uefi", default=os.environ.get("ERHAI_UEFI"),
                         help="EDK2 checkout for the UEFI prefix (default: $ERHAI_UEFI)")
     parser.add_argument("--unixnu-dir", help="UniXNU checkout at the pinned revision, for the UEFI package")

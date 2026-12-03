@@ -21,6 +21,12 @@ the same fragments (also for `Adreno830Start.cpp`) instead of shipping a compile
 made the gap visible: 44 of 51 shared members were interface-identical, and the archive's start unit was missing ten
 functions the vendor member had.
 
+**The DTB the image carries is reproducible again.** `prepare-erhai-dtb.py --splash` adds
+`/reserved-memory/splash_region` (`0xfc800000` + `0x2b00000`, the GOP framebuffer) as the first child of
+`/reserved-memory`, and the result matches the DTB in the shipped image byte for byte (`3e9a29d8…`). Without it the OS
+is free to allocate over the splash framebuffer; `tools/build dtb` now emits both that file and the plain one the
+firmware build expects.
+
 **The firmware prefix builds on Linux.** `tools/build uefi` compiles the EDK2 volume (2,785,280 bytes, `_FVH` at 40)
 once the toolchain is in place: a venv with the pytool packages, `nasm`, a compiled `Mu_Basecore/BaseTools` and
 `EDK_TOOLS_PATH`. `tools/build container --fd` then puts it into an image, prepending the donor's 480-byte arm64 boot

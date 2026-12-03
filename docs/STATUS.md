@@ -47,6 +47,7 @@ without help. Two findings from getting there:
 | Display archive | ✅ | `tools/build display --darwinboot <dir>` — 4 members, three compiled here, bindings assembled from the tree's audit output |
 | Container assembly | ✅ | `tools/build container --donor base.img --kernel work/build/kernel.compressed` |
 | Offline verdict | ✅ | `tools/verify-build IMG --against <baseline.img>` |
+| DTB | ✅ | `tools/build dtb --setup-boot <img>` — plain `9201ea6c…` for the firmware, `3e9a29d8…` with the splash reservation for the image |
 | UEFI prefix | ✅ | `tools/build uefi` — 2,785,280-byte volume with `_FVH` at 40, built on Linux |
 | Base container parts | ⚠️ input | the GPU addon is signed on macOS and the trust cache needs the owner key |
 | `GpuAddonReader.o`, prepared tree | ⚠️ input | one prebuilt object and a prepared UniXNU checkout |
@@ -164,12 +165,6 @@ A kernel built against the from-source display archive links, packages and passe
   that boot was confirmed by using the device.
 - **Wi-Fi has no working power path.** Nine rails readable, two enable bits zero, no PMIC/NoC writes, link training
   never started.
-- **The DTB in the image is not the DTB this repository produces.** `prepare-erhai-dtb.py` reproduces the pinned
-  reference exactly (`9201ea6c…`, 268,066 bytes), but the DTB inside the current baseline is 268,150 bytes and carries
-  one extra node: `/reserved-memory/splash_region`, `reg = <0 fc800000 0 2b00000>`, `label = "cont_splash_region"` —
-  the GOP framebuffer. That node was added by a step outside this repository; nothing here inserts it, and the setup
-  boot images do not contain it either. A container reassembled with the script's DTB would lose the reservation, so
-  `tools/verify-build` flags the difference instead of hiding it.
 - **The UEFI prefix is rebuilt, not reproduced.** It builds here (`tools/build uefi`, ~90 s once the toolchain is
   ready), but 17% of its bytes differ from the volume in the shipped image: PE timestamps, module ordering, and the
   DTB this repository generates. A container assembled with `--fd` is a different firmware, unproven on hardware.

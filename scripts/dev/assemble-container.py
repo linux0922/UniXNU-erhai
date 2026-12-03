@@ -104,6 +104,7 @@ def main():
         new_prefix = prefix
     new_dtb = Path(args.dtb).read_bytes() if args.dtb else dtb
     if args.dtb:
+        changed.append("DTB")
         print(f"  {'DTB':<28} {len(new_dtb):>10}  <- {Path(args.dtb).name}")
 
     # Verify before writing: the volume must still list the same files with the expected content.
