@@ -32,6 +32,10 @@ tools/build image --base <镜像> \
 需要自己准备的内容因此在「自己的 IPSW + 两个可搬运零件（GPU addon、信任清单）」这一层，不再要求先有一份
 能启动的镜像。两种路径见 [docs/BUILD.md](docs/BUILD.md#assembling-a-container-from-parts)。
 
+2026-12-03 在 Linux 构建机上按这条无镜像路径跑通了整链：`inputs` → `a830` → `display` → `image`（不带
+`--base`）→ `adt`/`toml` → `container --skeleton`，合计约 50 秒，产出 20,803,584 字节镜像，离线判定
+`structural checks passed`（逐零件与实机镜像对照）。**仍未上机。**
+
 | 阶段 | 状态 | 说明 |
 | --- | --- | --- |
 | 内核 | ✅ 一条命令 | 从 `drivers/` 编译 A830 驱动、Wi-Fi/PCIe 平台层，重链并预链接 |

@@ -96,6 +96,35 @@ Checked: `tools/build adt` produces 13,528 bytes, the same size and the same nod
 with `unique-chip-id` the only value that differs. `tools/verify-build` compares ADTs by structure and reports
 `same structure (per-unit fields differ: random-seed, unique-chip-id)` instead of failing on a hash.
 
+### Built from parts, on Linux, with no image to start from
+
+Run on 2026-12-03 in the build VM (Ubuntu, clang-24, no device attached), in this order and with
+nothing but the repository, the pinned trees and the parts a base image would have supplied:
+
+| stage | time | output |
+| --- | --- | --- |
+| `tools/build inputs` | 3.8 s | baseline + reference at `baseline/PIN` |
+| `tools/build a830` | 16.7 s | 53 members, 4,574,792 B |
+| `tools/build display` | 1.9 s | 4 members, 1,043,952 B |
+| `tools/build image` (no `--base`) | 25.9 s | kernel payload 7,233,413 B `fbd3afbd…` |
+| `tools/build adt` / `toml` | 0.4 s | 13,528 B / 1,289 B, 42 arguments |
+| `tools/build container --skeleton` | 4 s | image 20,803,584 B `f6fb3e3c…` |
+
+`tools/verify-build` against the working image: DTB same, ADT same structure (per-unit fields only),
+trust cache, Data seed and addon same, boot arguments identical one by one, symbols
+`backlight 40 / buttons 1 / wifi 55 / addon 3` with `0 removed, 0 added`, verdict
+`structural checks passed`. The kernel differs because it was compiled just now — that is the point
+of the exercise.
+
+Two details worth knowing when reading those numbers:
+
+- The archive the link uses is not the archive the a830 stage wrote. `build-erhai-smp8-s9.sh` copies
+  it into the build directory, adds a 528-byte `UfsCheckpointUnavailable.o` stub, and replaces five
+  `ErhaiWifi*`/`ErhaiPcie*`/`ErhaiQmpV7` members with copies recompiled by the triangle path. So the
+  link consumes this repository's members plus five the kernel build rebuilds anyway.
+- The payload is 7,208 bytes larger than the one in the working image. Nothing checks that by
+  hash; it is a different build of the same sources.
+
 **Proven:** an image whose kernel and A830 archive both come from this repository builds, and the packaging is
 byte-checked. **Not proven:** that the current image boots — the last hardware run was image `46f277ac…`
 (kernel `25605f7d…`), which reached the desktop with the GPU engaged and the brightness slider working.

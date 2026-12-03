@@ -45,6 +45,18 @@ the same bytes. Not booted.
 - An image assembled from the repository's own skeleton, its own ADT and its own `unixnu.toml` now differs from
   the working image only in the per-unit chip id, the random seed and the menu title.
 
+**The from-parts chain ran end to end on Linux.**
+
+Nothing but the repository and the pinned trees, no image to start from and no device: `inputs` 3.8 s, `a830`
+16.7 s (53 members), `display` 1.9 s (4 members), `image` without `--base` 25.9 s (7,233,413-byte payload),
+`adt` + `toml` 0.4 s, `container --skeleton` 4 s — a 20,803,584-byte image, `f6fb3e3c…`. `verify-build` against
+the working image reports DTB same, ADT same structure, trust/Data/addon same, boot arguments identical, symbols
+`backlight 40 / buttons 1 / wifi 55 / addon 3`, `0 removed, 0 added`, `structural checks passed`. Not booted.
+
+Two things that run this way and were not obvious from the source: the link consumes the archive copied into the
+build directory plus a 528-byte UFS stub and five Wi-Fi members the kernel build recompiles, and the payload comes
+out 7,208 bytes larger than the working image's because it is a different build of the same sources.
+
 ## 2026-12-02
 
 **One command builds the kernel and the image.**
