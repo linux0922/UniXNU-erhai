@@ -134,7 +134,7 @@ tools/build a830          # archive, from <a830-source>/tree and the UniXNU kits
 tools/build display --darwinboot <DarwinBootPkg/Driver>   # display archive
 tools/build uefi --uefi <EDK2> --unixnu-dir <UniXNU> --darwinboot-u <DarwinBoot> \
     --iomem <dump> --uefi-python <venv python>          # firmware volume
-tools/build image --base <image with addon+trust> --reader <GpuAddonReader.o> \
+tools/build image --base <image with addon+trust> \
     --against <image accepted on hardware>              # kernel + packaging + verdict
 fastboot boot out/erhai.img
 ```
@@ -142,7 +142,7 @@ fastboot boot out/erhai.img
 Without a base image, the last two steps become a payload and an assembly:
 
 ```bash
-tools/build image --out work/payload/kernel.macho --reader <GpuAddonReader.o>   # kernel only
+tools/build image --out work/payload/kernel.macho                    # kernel only
 tools/build container --skeleton baseline/container/fat16-140m.bin.gz \
     --fd work/uefi/recovery-high-ram.fd --dtb work/dtb/erhai-splash.dtb \
     --kernel work/payload/kernel.macho --adt <adt> --trust <trust> --data <data> \
@@ -165,7 +165,6 @@ tools/build all \
     --setup-boot $HOME/ubuntu-pad2pro-v0.6.0-setup-boot.img \
     --uefi $HOME/uefi-clean --unixnu-dir $HOME/UniXNU --darwinboot-u $HOME/DarwinBoot \
     --iomem $HOME/diagnostics/iomem.txt --uefi-python $HOME/venv/bin/python \
-    --reader $ERHAI_PARTS/GpuAddonReader.o \
     --addon $ERHAI_PARTS/kernel.macho.gpuaddon \
     --trust $ERHAI_PARTS/kernel.macho.trustcache \
     --data $ERHAI_PARTS/data.dbrdisk \
@@ -294,6 +293,7 @@ ERHAI_DISPLAY_ARCHIVE=<archive built in step 1> \
   bash scripts/dev/build-erhai-smp8-s9.sh --auto-s9 --s9-readback \
     --gpu-addon-reader <GpuAddonReader.o> \
     --gpu-addon-install --early-touch --s9-register-before-launchd
+# <GpuAddonReader.o> is built by: scripts/dev/build-addon-reader.py --tree $ERHAI_TREE --out <path>
 
 # 3) swap the kernel into the base image (addon/trust/ADT/Data untouched)
 python3 scripts/dev/pack-kernel.py --base <base.img> --kernel <build>/kernel.compressed --output out/xxx.img
@@ -305,13 +305,13 @@ sha256sum out/xxx.img
 
 The display archive must be built from **the same sources** as the kernel. Mixing a new kernel with an older
 `libErhaiPresentDisplay.late.a` produces images that boot but show nothing new (or boot dark) — the archive carries
-the display, presenter and backlight code. As of 2026-12-01 that archive is still produced outside this repository.
+the display, presenter and backlight code. `tools/build display` builds it from these sources.
 
 `--auto-s9 --s9-readback` alone is the **diagnostic** profile: it runs the S9 self-test but never installs the GPU
 addon, so `backboardd` has no Metal device (`GPU submit=0 open=0`) while display, touch and backlight still work.
 Add `--gpu-addon-reader` + `--gpu-addon-install` + `--early-touch` + `--s9-register-before-launchd` for the desktop
-profile. `scripts/build-image.py` defaults to the desktop profile and refuses to run the install profile without
-`--reader`.
+profile. `scripts/build-image.py` defaults to the desktop profile; `GpuAddonReader.o` is compiled from
+`drivers/Adreno830/GpuAddonReader.cpp` unless `--reader` names one.
 
 Boot arguments live in `/EFI/UniXNU/unixnu.toml` inside the image; change them with `tools/add_args.py` /
 `tools/flip_args.py` instead of rebuilding. The current profile is `cpus=8 sheng-smp=1 sheng-gpu-handoff=1

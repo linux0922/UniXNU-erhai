@@ -107,9 +107,17 @@ def main():
     display = require("display archive", args.display_archive, "file")
     reader = None
     if "--gpu-addon-install" in args.flags:
-        reader = require("addon reader object", args.reader, "file") if args.reader else None
-        if reader is None:
-            raise SystemExit("--gpu-addon-install needs --reader GpuAddonReader.o")
+        if args.reader:
+            reader = require("addon reader object", args.reader, "file")
+        else:
+            # The source is in drivers/Adreno830; this object used to be an input because it builds
+            # against the Kernel framework's C++ headers instead of the kernel's C headers.
+            reader = args.work / "GpuAddonReader.o"
+            built = subprocess.run([sys.executable, str(REPO / "scripts/dev/build-addon-reader.py"),
+                                    "--tree", str(tree), "--out", str(reader)])
+            if built.returncode:
+                raise SystemExit("could not build GpuAddonReader.o from drivers/Adreno830")
+            print(f"  ok  {'addon reader':22} {reader}")
     driver = require("driver source", args.driver_source)
     archive = a830 / "libErhaiS9Metal639.a"
     require("A830 object archive", archive, "file")

@@ -320,11 +320,15 @@ def stage_image(args):
     command += ["--tree", args.tree or str(Path.home() / "unixnu-pinned/out/erhai/tree"),
                 "--a830-home", home or str(Path.home() / "erhai-a830-s0"),
                 "--baseline", str(Path(args.work) / "baseline"),
-                "--reference", str(Path(args.work) / "reference"),
-                "--display-archive", args.display_archive or "",
-                "--reader", args.reader or ""]
-    if not args.display_archive or (args.base and not args.reader):
-        print("--display-archive and --reader are required (see docs/BUILD.md)", file=sys.stderr)
+                "--reference", str(Path(args.work) / "reference")]
+    # Only pass what was given: an empty string becomes Path(".") in the callee and reads as a
+    # directory that exists, which is how "no reader" turned into "missing reader: .".
+    if args.display_archive:
+        command += ["--display-archive", args.display_archive]
+    if args.reader:
+        command += ["--reader", args.reader]
+    if not args.display_archive:
+        print("--display-archive is required (see docs/BUILD.md)", file=sys.stderr)
         return 2
     code = run(command)
     if code:
@@ -348,11 +352,8 @@ def stage_all(args):
     """
     # Fail before the slow work: preparing a tree clones upstream and takes minutes, so discovering
     # at the end that the parts were missing wastes all of it.
-    if args.base and not args.reader:
-        print("all with --base needs --reader <GpuAddonReader.o>; nothing was started", file=sys.stderr)
-        return 2
     if not args.base:
-        owed = [f"--{name}" for name in ("addon", "trust", "data", "reader")
+        owed = [f"--{name}" for name in ("addon", "trust", "data")
                 if not getattr(args, name)]
         if not args.adt and not (args.root_uuid and
                                  (args.unique_chip_id or os.environ.get("UNIXNU_UNIQUE_CHIP_ID"))):
@@ -484,7 +485,7 @@ def main():
     parser.add_argument("--tree", help="prepared UniXNU tree (default: ~/unixnu-pinned/out/erhai/tree)")
     parser.add_argument("--a830-home", help="directory with libErhaiS9Metal639.a, inputs/ and driver/")
     parser.add_argument("--display-archive", help="libErhaiPresentDisplay.late.a built from these sources")
-    parser.add_argument("--reader", help="GpuAddonReader.o")
+    parser.add_argument("--reader", help="GpuAddonReader.o (default: compiled from drivers/Adreno830)")
     parser.add_argument("--inputs", help="A830 inputs directory (default: ~/erhai-a830-s0/inputs)")
     parser.add_argument("--unixnu", help="UniXNU checkout that carries the SMMU kit (default: ~/UniXNU)")
     parser.add_argument("--skip", help="comma-separated stages for `all` to skip, e.g. inputs,tree")

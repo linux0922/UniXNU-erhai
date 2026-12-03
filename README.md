@@ -23,8 +23,7 @@ tools/build adt --root-uuid <根卷 UUID> --unique-chip-id <本机 chip id>   # 
 tools/build toml            # unixnu.toml，参数取自 board.toml
 tools/build image --base <镜像> \
     --display-archive <libErhaiPresentDisplay.late.a> \
-    --reader <GpuAddonReader.o> --out out/erhai.img \
-    --against <已实机验收的镜像>   # 构建完自动给离线判定
+    --out out/erhai.img --against <已实机验收的镜像>   # 构建完自动给离线判定
 ```
 
 手里没有可用的 donor 镜像也能开始：镜像容器的卷结构由仓库自带的空卷骨架提供，`tools/build image` 不带

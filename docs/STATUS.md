@@ -53,7 +53,8 @@ without help. Two findings from getting there:
 | UEFI prefix | ✅ | `tools/build uefi` — 2,785,280-byte volume with `_FVH` at 40, built on Linux |
 | Container structure | ✅ | `baseline/container/fat16-140m.bin.gz` — the 140 MiB FAT16 volume with every name kept and every file empty; `--skeleton` assembles without a donor image |
 | GPU addon + trust cache | ⚠️ input | the addon builds on macOS (`scripts/build-erhai-s9-userspace.py`, or the `macos-15` workflow artifact); the trust cache needs the owner's key |
-| `GpuAddonReader.o`, prepared tree | ⚠️ input | one prebuilt object and a prepared UniXNU checkout |
+| `GpuAddonReader.o` | ✅ | `scripts/dev/build-addon-reader.py --tree <prepared tree>` — compiled from `drivers/Adreno830/GpuAddonReader.cpp`; `tools/build image` does it when `--reader` is absent |
+| Prepared UniXNU tree | ⚠️ input | `tools/build tree` — `./unixnu --prepare`, needs network the first time |
 
 ### A container without a donor image
 

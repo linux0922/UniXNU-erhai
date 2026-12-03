@@ -42,10 +42,11 @@ the one in `docs/BUILD.md`.
    `tools/build toml` writes `unixnu.toml` from `board.toml`; its 42 arguments compare equal to the shipped one.
 7. `tools/build uefi --uefi <EDK2> --unixnu-dir <UniXNU> --darwinboot-u <DarwinBoot> --dtb <dtb> --iomem <dump>` —
    builds the firmware volume. It needs `EDK_TOOLS_PATH`, nasm and the pytool packages; `tools/build doctor` lists them.
-8. `tools/build image --base <image> --reader <GpuAddonReader.o> --against <baseline.img>` —
+8. `tools/build image --base <image> --against <baseline.img>` —
    compiles the driver objects, relinks, prelinks, swaps the kernel, and runs `tools/verify-build` on the result.
-   Both archives are picked up automatically if the earlier stages built them; `tools/build all` chains 2–7 and
-   reports the stages it skipped. `--skip inputs,tree` resumes from a prepared tree.
+   Both archives are picked up automatically if the earlier stages built them, and `GpuAddonReader.o` is
+   compiled from `drivers/Adreno830/GpuAddonReader.cpp` unless `--reader` names one. `tools/build all` chains
+   2–7 and reports the stages it skipped. `--skip inputs,tree` resumes from a prepared tree.
    A rebuilt firmware volume goes in with `tools/build container --fd <volume>`: the EDK2 build emits the volume
    alone, and the image prefix is a 480-byte boot stub followed by that volume. The stub comes from the donor or
    from `baseline/container/bootshim-480.bin`, and its recorded volume size must match.

@@ -57,6 +57,18 @@ Two things that run this way and were not obvious from the source: the link cons
 build directory plus a 528-byte UFS stub and five Wi-Fi members the kernel build recompiles, and the payload comes
 out 7,208 bytes larger than the working image's because it is a different build of the same sources.
 
+**`GpuAddonReader.o` is compiled here now.**
+
+The object that hands the addon's physical range to the driver was listed as a prebuilt input with no source. The
+source exists — 20 lines in `drivers/Adreno830/GpuAddonReader.cpp` — and what made it look unbuildable is that it
+includes the Kernel framework's **C++** headers instead of the kernel's own C headers, so it could not join the
+archive build. `scripts/dev/build-addon-reader.py` compiles it with that include set (Kernel framework
+`PrivateHeaders`, the storage ABI headers, corecrypto), and `tools/build image` runs it when `--reader` is absent.
+At `-O2` its undefined symbols match the old object exactly — seven, and no `memmove`.
+
+Checked on the build VM: a kernel built with no reader file at all assembles into an image that passes
+`structural checks passed` with `gpu addon 3` and `0 removed, 0 added`.
+
 ## 2026-12-02
 
 **One command builds the kernel and the image.**
