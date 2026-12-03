@@ -264,6 +264,12 @@ def stage_all(args):
     `--skip inputs,tree` resumes from a tree that is already prepared; preparing one clones upstream
     and is the slowest thing here.
     """
+    # Fail before the slow work: preparing a tree clones upstream and takes minutes, so discovering
+    # at the end that --base was missing wastes all of it.
+    if not args.base or not args.reader:
+        print("all needs --base <image> and --reader <GpuAddonReader.o>; nothing was started",
+              file=sys.stderr)
+        return 2
     skipped = []
     skip = {name.strip() for name in (args.skip or "").split(",") if name.strip()}
 
