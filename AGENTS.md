@@ -24,7 +24,9 @@ the one in `docs/BUILD.md`.
 1. `tools/build doctor` — reports what this host has and what is missing, and names the missing items. If something is
    missing, report the list and stop.
 2. `tools/build inputs` — materialises the pinned baseline tree and the A830 reference from `baseline/PIN`.
-3. `tools/build tree` — prepares the UniXNU checkout (once; slow).
+3. `tools/build tree` — prepares the UniXNU checkout (once; slow). The `a830` stage does **not** use this tree: it
+   compiles from the board tree (`<a830-source>/tree`), which has `drivers/AdrenoMetal` and the matching `ArmSmmu4K`
+   kit. Passing the prepared tree there makes every `ArmSmmu4K*` symbol read as undeclared.
 4. `tools/build a830` — compiles `libErhaiS9Metal639.a`: 49 members from source, one generated, three from
    `baseline/prebuilt/`. The build prints which members it substituted, and `baseline/prebuilt/README.md` says why each
    is there and what removes it.
@@ -37,7 +39,8 @@ the one in `docs/BUILD.md`.
    builds the firmware volume. It needs `EDK_TOOLS_PATH`, nasm and the pytool packages; `tools/build doctor` lists them.
 8. `tools/build image --base <image> --reader <GpuAddonReader.o> --against <baseline.img>` —
    compiles the driver objects, relinks, prelinks, swaps the kernel, and runs `tools/verify-build` on the result.
-   Both archives are picked up automatically if the earlier stages built them; `tools/build all` chains 2–7.
+   Both archives are picked up automatically if the earlier stages built them; `tools/build all` chains 2–7 and
+   reports the stages it skipped. `--skip inputs,tree` resumes from a prepared tree.
    A rebuilt firmware volume goes in with `tools/build container --fd <volume> --donor <image>: the EDK2 build emits
    the volume alone, and the image prefix is a 480-byte boot stub followed by that volume.
 6. Read the verdict. `FAIL` means do not copy the image to a device: a dropped boot argument, a changed payload or

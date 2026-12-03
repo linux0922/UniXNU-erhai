@@ -106,7 +106,12 @@ def make_a830_home(args, archive):
 
 
 def stage_a830(args):
-    tree = Path(args.tree or (a830_source(args) / "tree"))
+    # The archive build needs the *board* tree: it carries drivers/AdrenoMetal and the ArmSmmu4K kit
+    # that matches these sources. The prepared UniXNU tree (--tree, used by display and image) ships a
+    # different kit under the same name and no AdrenoMetal, so passing it here is what made
+    # NativeAdrenoVm.cpp report ArmSmmu4K* symbols as undeclared.
+    source = a830_source(args)
+    tree = Path(args.a830_tree or (source / "tree"))
     kits = [tree / "kits"]
     for extra in (args.unixnu, Path.home() / "UniXNU"):
         if extra:
@@ -115,20 +120,13 @@ def stage_a830(args):
                 kits.append(candidate)
                 break
     command = [PY, "scripts/dev/build-a830-archive.py", "--tree", tree,
-               "--inputs", args.inputs or (a830_source(args) / "inputs"),
+               "--inputs", args.inputs or (source / "inputs"),
                "--out", args.a830_out]
     for kit in kits:
         command += ["--kits", kit]
-    return run(command)
-
-
-def stage_verify(args):
-    if not args.image:
-        print("verify needs an image: tools/build verify out/erhai.img [--against baseline.img]", file=sys.stderr)
-        return 2
-    command = [PY, "tools/verify-build", args.image]
-    if args.against:
-        command += ["--against", args.against]
+    metal = source / "tree/drivers/AdrenoMetal"
+    if metal.is_dir():
+        command += ["--adreno-metal", str(metal)]
     return run(command)
 
 
@@ -139,12 +137,11 @@ def stage_dtb(args):
     out = Path(args.dtb_out)
     out.mkdir(parents=True, exist_ok=True)
     for extra, name in (([], "erhai.dtb"), (["--splash"], "erhai-splash.dtb")):
-        command = [PY, "scripts/prepare-erhai-dtb.py", "--setup-boot", args.setup_boot,
-                   "--output", str(out / name)] + extra
         if (out / name).exists():
             print(f"  {name} exists, skipping")
             continue
-        code = run(command)
+        code = run([PY, "scripts/prepare-erhai-dtb.py", "--setup-boot", args.setup_boot,
+                    "--output", str(out / name), *extra])
         if code:
             return code
     print(f"\nplain  {out / 'erhai.dtb'}   (firmware input)")
@@ -164,10 +161,10 @@ def stage_uefi(args):
     if missing:
         print(f"uefi needs {', '.join(missing)} (see docs/BUILD.md)", file=sys.stderr)
         return 2
-    python = args.uefi_python or PY
     if not os.environ.get("EDK_TOOLS_PATH"):
         print("EDK_TOOLS_PATH is unset: build Mu_Basecore/BaseTools and export it", file=sys.stderr)
         return 2
+    python = args.uefi_python or PY
     command = [python, "scripts/build-erhai-uefi.py",
                "--uefi", args.uefi, "--unixnu", args.unixnu_dir, "--darwinboot", args.darwinboot_u,
                "--dtb", args.dtb, "--iomem", args.iomem, "--work", args.uefi_work]
@@ -175,6 +172,10 @@ def stage_uefi(args):
 
 
 def stage_display(args):
+    if not args.darwinboot:
+        print("display needs --darwinboot <DarwinBootPkg/Driver>: the display probe includes DiagFont.h",
+              file=sys.stderr)
+        return 2
     # The display build needs the prepared UniXNU tree (it carries the ABI audit output and the
     # compile records), not the board tree that the A830 stage uses.
     tree = Path(args.tree or (Path.home() / "unixnu-pinned/out/erhai/tree"))
@@ -182,6 +183,17 @@ def stage_display(args):
                "--out", args.display_out]
     if args.darwinboot:
         command += ["--darwinboot", args.darwinboot]
+    return run(command)
+
+
+def stage_verify(args):
+    if not args.image:
+        print("verify needs an image: tools/build verify out/erhai.img [--against baseline.img]",
+              file=sys.stderr)
+        return 2
+    command = [PY, "tools/verify-build", args.image]
+    if args.against:
+        command += ["--against", args.against]
     return run(command)
 
 
@@ -245,16 +257,42 @@ def stage_image(args):
 
 
 def stage_all(args):
-    code = stage_inputs(args)
-    if code:
-        return code
-    code = stage_tree(args)
-    if code:
-        return code
+    """Every stage this invocation has inputs for, in dependency order.
+
+    A stage whose inputs are missing is skipped and named at the end rather than half-run: the point
+    of one command is that the caller learns which inputs they still owe, not which script crashed.
+    `--skip inputs,tree` resumes from a tree that is already prepared; preparing one clones upstream
+    and is the slowest thing here.
+    """
+    skipped = []
+    skip = {name.strip() for name in (args.skip or "").split(",") if name.strip()}
+
+    def note(stage, why):
+        skipped.append(f"{stage} ({why})")
+
+    if "inputs" in skip:
+        note("inputs", "--skip")
+    else:
+        code = stage_inputs(args)
+        if code:
+            return code
+    if "tree" in skip:
+        note("tree", "--skip")
+    else:
+        code = stage_tree(args)
+        if code:
+            return code
+
+    if "dtb" in skip:
+        note("dtb", "--skip")
+    elif args.setup_boot:
+        code = stage_dtb(args)
+        if code:
+            return code
+    else:
+        note("dtb", "no --setup-boot")
+
     code = stage_a830(args)
-    if code:
-        return code
-    code = stage_display(args)
     if code:
         return code
     archive = Path(args.a830_out)
@@ -263,7 +301,31 @@ def stage_all(args):
         return 1
     args.a830_home = str(make_a830_home(args, archive))
     print(f"a830 home {args.a830_home}")
-    return stage_image(args)
+
+    if "display" in skip:
+        note("display", "--skip")
+    elif args.darwinboot:
+        code = stage_display(args)
+        if code:
+            return code
+    else:
+        note("display", "no --darwinboot")
+
+    if "uefi" in skip:
+        note("uefi", "--skip")
+    elif args.uefi and args.iomem:
+        code = stage_uefi(args)
+        if code:
+            return code
+    else:
+        note("uefi", "no --uefi/--iomem")
+
+    code = stage_image(args)
+
+    if skipped:
+        print("\nskipped: " + "; ".join(skipped))
+        print("the image above is complete only for the stages that ran")
+    return code
 
 
 STAGES = {
@@ -293,6 +355,7 @@ def main():
     parser.add_argument("--reader", help="GpuAddonReader.o")
     parser.add_argument("--inputs", help="A830 inputs directory (default: ~/erhai-a830-s0/inputs)")
     parser.add_argument("--unixnu", help="UniXNU checkout that carries the SMMU kit (default: ~/UniXNU)")
+    parser.add_argument("--skip", help="comma-separated stages for `all` to skip, e.g. inputs,tree")
     parser.add_argument("--setup-boot", help="Linux setup boot image the DTB is extracted from")
     parser.add_argument("--dtb-out", default="work/dtb", help="directory for the two DTB artefacts")
     parser.add_argument("--uefi", default=os.environ.get("ERHAI_UEFI"),
@@ -307,6 +370,7 @@ def main():
     parser.add_argument("--display-out", default="work/display/libErhaiPresentDisplay.late.a")
     parser.add_argument("--darwinboot", help="DarwinBootPkg/Driver directory (supplies DiagFont.h)")
     parser.add_argument("--a830-source", help="directory holding the A830 tree, inputs and driver (default: ~/erhai-a830-s0)")
+    parser.add_argument("--a830-tree", help="board tree for the archive build (default: <a830-source>/tree)")
     parser.add_argument("--image", help="image for the verify stage")
     parser.add_argument("--against", help="image accepted on hardware, for comparison")
     parser.add_argument("--donor", help="boot image whose volume structure the container keeps")

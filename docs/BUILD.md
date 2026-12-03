@@ -106,20 +106,29 @@ and checks the sizes match; `--prefix` takes a whole payload when you already ha
 ```bash
 tools/build doctor        # lists what is missing, does not guess
 tools/build inputs        # pinned third-party trees (baseline + A830 reference)
-tools/build dtb --setup-boot <Linux setup image>
-                          # two artefacts: the plain DTB the firmware build expects, and the one
-                          # with /reserved-memory/splash_region that belongs in the image
 tools/build tree          # ./unixnu --prepare   (once per tree, takes a while)
-tools/build a830          # no arguments: compiles the archive from ~/erhai-a830-s0 and ~/UniXNU
-tools/build display --darwinboot <DarwinBootPkg/Driver>   # compiles the display archive
-                          # the ABI bindings come from the prepared tree; see below
-tools/build image --base <image with addon+trust> --display-archive <a> \
-    --reader <GpuAddonReader.o> --against <image accepted on hardware>
-                          # kernel + packaging + an offline verdict; reuses the archive a830 just built
-tools/compare-archive work/a830/libErhaiS9Metal639.a <vendor>/libErhaiS9Metal639.a
-                          # optional: is the rebuilt driver archive the same interface as the vendor one
+tools/build dtb --setup-boot <Linux setup image>   # plain DTB + the one with splash_region
+tools/build a830          # archive, from <a830-source>/tree and the UniXNU kits
+tools/build display --darwinboot <DarwinBootPkg/Driver>   # display archive
+tools/build uefi --uefi <EDK2> --unixnu-dir <UniXNU> --darwinboot-u <DarwinBoot> \
+    --iomem <dump> --uefi-python <venv python>          # firmware volume
+tools/build image --base <image with addon+trust> --reader <GpuAddonReader.o> \
+    --against <image accepted on hardware>              # kernel + packaging + verdict
 fastboot boot out/erhai.img
 ```
+
+`tools/build all` runs those in order and skips, by name, any stage whose inputs are missing. Add
+`--skip inputs,tree` when the tree is already prepared — that is the slowest step and the only one that clones
+upstream. With every input supplied the chain takes about two minutes on this host.
+
+Two path traps the stages handle for you, worth knowing when one is called directly:
+
+- **`a830` uses the board tree, not the prepared XNU tree.** `~/erhai-a830-s0/tree` carries
+  `drivers/AdrenoMetal` and the `ArmSmmu4K` kit these sources expect; the prepared tree ships a different kit under
+  the same name, which shadows it and makes `NativeAdrenoVm.cpp` report every `ArmSmmu4K*` symbol as undeclared.
+  `--a830-tree` overrides it.
+- **`display` and `image` share `--tree`,** which is the prepared XNU tree: the display build needs its compile
+  records and ABI audit output, and the kernel build needs its `osfmk` headers.
 
 Check the archive you are about to link before blaming the code:
 
