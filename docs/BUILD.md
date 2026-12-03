@@ -152,6 +152,32 @@ tools/build container --skeleton baseline/container/fat16-140m.bin.gz \
 `tools/build all` does either chain: give it `--base`, or give it the five parts a base would have
 supplied and it compiles the payload and assembles around it.
 
+### One run, start to finish, with no image to start from
+
+Everything except the GPU addon, the trust cache and the Data seed. Put those three in `$HOME/parts`
+first — either from an image you already boot, or built as described under "Inputs only you can
+supply" — then:
+
+```bash
+export ERHAI_PARTS=$HOME/parts
+tools/build all \
+    --darwinboot $HOME/UniXNU/drivers/DarwinBoot/DarwinBootPkg/Driver \
+    --setup-boot $HOME/ubuntu-pad2pro-v0.6.0-setup-boot.img \
+    --uefi $HOME/uefi-clean --unixnu-dir $HOME/UniXNU --darwinboot-u $HOME/DarwinBoot \
+    --iomem $HOME/diagnostics/iomem.txt --uefi-python $HOME/venv/bin/python \
+    --reader $ERHAI_PARTS/GpuAddonReader.o \
+    --addon $ERHAI_PARTS/kernel.macho.gpuaddon \
+    --trust $ERHAI_PARTS/kernel.macho.trustcache \
+    --data $ERHAI_PARTS/data.dbrdisk \
+    --root-uuid <APFS volume UUID> --unique-chip-id <your chip serial> \
+    --out out/erhai.img --against <image accepted on hardware>
+```
+
+Order matters only in that `--root-uuid` and `--unique-chip-id` let the adt stage run; without
+`--uefi`/`--setup-boot` the firmware and DTB stages are skipped and `--fd`/`--dtb` must point at
+volumes you already have. On the maintainer's VM the whole run takes about 45 seconds after the
+inputs are fetched, and roughly 20 minutes the first time because the EDK2 dependencies download.
+
 `tools/build all` runs those in order and skips, by name, any stage whose inputs are missing. Add
 `--skip inputs,tree` when the tree is already prepared — that is the slowest step and the only one that clones
 upstream. With every input supplied the chain takes about two minutes on this host.
