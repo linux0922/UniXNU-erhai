@@ -109,6 +109,51 @@ class IsolationPrefix(unittest.TestCase):
         self.assertEqual(count, 1)
 
 
+class ContainerAssembly(unittest.TestCase):
+    """The skeleton path end to end, with no image as an input.
+
+    This is the property a first-time builder depends on: given a firmware volume, a device tree and
+    the payloads, an image comes out. The firmware here is synthetic - 0x2a8000 zero bytes with the
+    volume signature at offset 40 - because the assembler only checks the size and the signature the
+    boot stub was linked for, not the contents.
+    """
+
+    def test_assembles_from_the_skeleton_without_a_donor(self):
+        import subprocess
+        import tempfile
+        names = {"--kernel": "kernel.macho", "--adt": "kernel.macho.adt",
+                 "--trust": "kernel.macho.trustcache", "--data": "data.dbrdisk",
+                 "--addon": "kernel.macho.gpuaddon", "--toml": "unixnu.toml"}
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            volume = bytearray(0x2A8000)
+            volume[40:44] = b"_FVH"
+            (tmp / "fv.fd").write_bytes(volume)
+            (tmp / "dtb").write_bytes(b"\xd0\x0d\xfe\xed" + bytes(60))
+            expected = {}
+            command = [sys.executable, "scripts/dev/assemble-container.py",
+                       "--skeleton", str(REPO / "baseline/container/fat16-140m.bin.gz"),
+                       "--fd", str(tmp / "fv.fd"), "--dtb", str(tmp / "dtb"),
+                       "--out", str(tmp / "out.img")]
+            for flag, name in names.items():
+                body = (name.encode() * 700)[:4000]
+                (tmp / name).write_bytes(body)
+                expected[name] = body
+                command += [flag, str(tmp / name)]
+            result = subprocess.run(command, cwd=REPO, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+            from fatimg import unpack
+            prefix, fat, dtb = unpack((tmp / "out.img").read_bytes())
+            self.assertEqual(len(prefix), 0x2A8000 + 480)
+            self.assertEqual(dtb, (tmp / "dtb").read_bytes())
+            volume = Fat(fat)
+            for name in ("kernel.macho", "kernel.macho.adt", "kernel.macho.trustcache",
+                         "data.dbrdisk", "kernel.macho.gpuaddon"):
+                self.assertEqual(volume.read(f"/EFI/UniXNU/Payloads/{name}"), expected[name], name)
+            self.assertEqual(volume.read("/EFI/UniXNU/unixnu.toml"), expected["unixnu.toml"])
+
+
 class ContainerSkeleton(unittest.TestCase):
     """The skeleton is what lets a build start without an image that already boots.
 
