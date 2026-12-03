@@ -13,6 +13,11 @@ Prints the six payloads with hashes, compares them with the reference image, dif
 (`+` added, `-` dropped, `~` changed) and inspects the kernel's symbols: counts for backlight, buttons,
 Wi-Fi/PCIe and the GPU addon, then how many `erhai_*/Adreno*` symbols appeared or disappeared.
 
+The device tree is compared by structure as well as by hash: when the two DTBs differ it lists the
+`/reserved-memory` entries that were added, removed or moved, because a changed reservation is the part of a DTB
+change that actually bites. Without a reference it still reports how many entries there are and whether
+`splash_region` is among them.
+
 Read it like this:
 
 | output | meaning |
@@ -20,6 +25,7 @@ Read it like this:
 | `FAIL critical argument dropped: …` | a switch the reference needed is gone — this is the black-screen class of bug |
 | `FAIL <part> differs` | a payload changed that this build had no reason to touch |
 | `FAIL no symbols for …` | the code behind a feature is missing, whatever the arguments say |
+| `FAIL reservation lost: splash_region` | the device tree no longer reserves the GOP framebuffer (`0xfc800000 +0x2b00000`), so the OS may allocate over it |
 | `NOTE critical argument changed on purpose? …` | deliberate change, your call |
 | `NOTE n erhai/Adreno symbols disappeared` | something was renamed or dropped; confirm it was intended |
 | `structural checks passed` | the four checks agree — it still says nothing about booting |

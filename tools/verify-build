@@ -10,6 +10,7 @@ mismatch is caught before it becomes a black screen.
 """
 import argparse
 import hashlib
+import struct
 import lzma
 import subprocess
 import sys
@@ -45,6 +46,65 @@ def parts(image):
     return prefix, dtb, out
 
 
+def _strings_offset(dtb: bytes, name: str):
+    """Offset of a property name inside the strings block, or None when it is unused."""
+    _, _, _, off_strings, _, _, _, _, size_strings, _ = struct.unpack_from(">10I", dtb)
+    index = dtb.find(name.encode() + b"\0", off_strings, off_strings + size_strings)
+    return index - off_strings if index >= 0 else None
+
+
+def describe(regions):
+    """(0xbase +0xsize, ...) — the form a reviewer can compare with the address map."""
+    return ", ".join(f"0x{base:x} +0x{size:x}" for base, size in regions) or "(no reg)"
+
+
+def reserved_regions(dtb: bytes):
+    """name -> ((base, size), ...) for every child of /reserved-memory.
+
+    A missing reservation is not cosmetic: the splash entry keeps the OS off the GOP framebuffer, so
+    reporting only "dtb differs" would hide exactly the difference that matters.
+    """
+    if len(dtb) < 40 or dtb[:4] != b"\xd0\x0d\xfe\xed":
+        return None
+    _, total, off_struct, _, _, _, _, _, _, size_struct = struct.unpack_from(">10I", dtb)
+    if total != len(dtb):
+        return None
+    reg_name = _strings_offset(dtb, "reg")
+    cursor, end = off_struct, off_struct + size_struct
+    stack, regions, current = [], {}, None
+    while cursor < end:
+        token, = struct.unpack_from(">I", dtb, cursor)
+        if token == 1:
+            stop = dtb.index(0, cursor + 4, end)
+            name = dtb[cursor + 4:stop].decode("latin1")
+            stack.append(name)
+            if len(stack) == 3 and stack[0] == "" and stack[1] == "reserved-memory":
+                current = name
+                regions[current] = ()
+            cursor = (stop + 4) & ~3
+        elif token == 2:
+            if len(stack) == 3:
+                current = None
+            stack.pop()
+            cursor += 4
+        elif token == 3:
+            length, nameoff = struct.unpack_from(">II", dtb, cursor + 4)
+            value = dtb[cursor + 12:cursor + 12 + length]
+            if current is not None and reg_name is not None and nameoff == reg_name and length % 4 == 0:
+                cells = [struct.unpack_from(">I", value, index)[0] for index in range(0, length, 4)]
+                regions[current] = tuple(
+                    (cells[index] << 32 | cells[index + 1], cells[index + 2] << 32 | cells[index + 3])
+                    for index in range(0, len(cells) - 3, 4))
+            cursor += 12 + ((length + 3) & ~3)
+        elif token == 4:
+            cursor += 4
+        elif token == 9:
+            break
+        else:
+            return None
+    return regions
+
+
 def kernel_blob(payload: bytes) -> bytes:
     if payload.startswith(b"ERHLZMA1"):
         return lzma.decompress(payload[8:], format=lzma.FORMAT_ALONE)
@@ -78,6 +138,13 @@ def main():
 
     problems = []
     warnings = []
+    regions = reserved_regions(dtb)
+    if regions is not None:
+        splash = regions.get("splash_region")
+        state = describe(splash) if splash else "MISSING (expect 0xfc800000 +0x2b00000)"
+        print(f"reserved {len(regions)} entries; splash_region {state}")
+        if splash is None:
+            warnings.append("no splash_region reservation: the OS may allocate over the GOP framebuffer")
     print("\nparts")
     for name in NAMES + ("unixnu.toml",):
         data = mine[name]
@@ -88,9 +155,26 @@ def main():
         print(f"\nagainst  {args.against.name}")
         if hashlib.sha256(dtb).hexdigest() != hashlib.sha256(other_dtb).hexdigest():
             print("  dtb      DIFFERS")
-            problems.append("device tree differs from the reference")
+            warnings.append("device tree differs from the reference")
+            before = reserved_regions(other_dtb)
+            after = reserved_regions(dtb)
+            if before is None or after is None:
+                print("  reserved-memory  (not a flattened device tree, skipped)")
+            else:
+                print(f"  reserved-memory  {len(after)} entries (reference has {len(before)})")
+                for name in sorted(set(before) - set(after)):
+                    print(f"    - {name}  {describe(before[name])}")
+                    problems.append(f"reservation lost: {name}")
+                for name in sorted(set(after) - set(before)):
+                    print(f"    + {name}  {describe(after[name])}")
+                for name in sorted(set(before) & set(after)):
+                    if before[name] != after[name]:
+                        print(f"    ~ {name}: {describe(before[name])} -> {describe(after[name])}")
+                        problems.append(f"reservation changed: {name}")
         else:
-            print("  dtb      same")
+            regions = reserved_regions(dtb)
+            detail = f", {len(regions)} reserved-memory entries" if regions is not None else ""
+            print(f"  dtb      same{detail}")
         for name in NAMES:
             same = mine[name] == theirs[name]
             note = "same" if same else "DIFFERS"

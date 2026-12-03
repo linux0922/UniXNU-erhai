@@ -21,6 +21,11 @@ the same fragments (also for `Adreno830Start.cpp`) instead of shipping a compile
 made the gap visible: 44 of 51 shared members were interface-identical, and the archive's start unit was missing ten
 functions the vendor member had.
 
+**verify-build reads the device tree instead of only hashing it.** A DTB that differs now prints the
+`/reserved-memory` entries that were added, removed or moved, and a lost reservation fails the run — previously a
+missing `splash_region` looked like "dtb differs" with no indication of what was lost. Without a reference image it
+still reports the entry count and whether the splash reservation is present.
+
 **The DTB the image carries is reproducible again.** `prepare-erhai-dtb.py --splash` adds
 `/reserved-memory/splash_region` (`0xfc800000` + `0x2b00000`, the GOP framebuffer) as the first child of
 `/reserved-memory`, and the result matches the DTB in the shipped image byte for byte (`3e9a29d8…`). Without it the OS
