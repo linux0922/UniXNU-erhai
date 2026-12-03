@@ -73,7 +73,7 @@ def stage_doctor(args):
         print(f"  {'ok  ' if ok else 'MISS'} {name:<{width}}  {detail}")
     print("\nBoth code archives are built here: the A830 archive minus the three members in baseline/prebuilt, and")
     print("the display archive minus its ABI bindings, which the prepared tree carries. Still an input: the base")
-    print("container: the prefix builds here with `tools/build uefi`, the GPU addon inside it is signed on macOS.")
+    print("container's GPU addon, which is signed on macOS. The prefix itself builds here: `tools/build uefi`.")
     return 0
 
 
