@@ -352,7 +352,7 @@ def stage_all(args):
         print("all with --base needs --reader <GpuAddonReader.o>; nothing was started", file=sys.stderr)
         return 2
     if not args.base:
-        owed = [f"--{name}" for name in ("addon", "trust", "data")
+        owed = [f"--{name}" for name in ("addon", "trust", "data", "reader")
                 if not getattr(args, name)]
         if not args.adt and not (args.root_uuid and
                                  (args.unique_chip_id or os.environ.get("UNIXNU_UNIQUE_CHIP_ID"))):
