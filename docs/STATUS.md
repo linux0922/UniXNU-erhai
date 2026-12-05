@@ -35,6 +35,12 @@ showed `CS=1/9/110e17cb B=40400004/100000/1/200000` and
 passed for the local candidate. OPD2413 was unavailable over ADB and Fastboot on December 5, so the
 candidate has yet to boot. See the [reproduction profiles](REPRODUCE.md) for full reference hashes.
 
+The repository sync passed the PCIe, Wi-Fi and MMIO host tests. All three assembly profiles were
+unpacked and compared with their original images using the maintainer's local parts. The updated
+display archive compiled under WSL. A standard-permission source link using the prepared local
+recipe reached the linked Mach-O check, which rejected it because it still contained
+`NativeSandboxGrant`. A clean source build that reaches the desktop remains open.
+
 The earlier backlight baseline is `Mu-erhai-local-ufs-smp8-a830-ngp-wifi-spmi-blguard.img`
 (`f2bbaa730410e3e8d75cec5558658de7e7d58ab9bb4157204b0eac42a7afe0cf`): it adds the Wi-Fi/SPMI work and boots **lit**
 without help. Two findings from getting there:

@@ -429,13 +429,35 @@ REPRO_PARTS = {
 def stage_reproduce(args):
     """Assemble a pinned baseline using parts supplied by the builder."""
     profiles = json.loads((REPO / "baseline/reproduction.json").read_text(encoding="utf-8"))
-    if args.profile not in profiles or not args.parts:
-        print(f"reproduce needs --parts DIR and --profile ({', '.join(profiles)})", file=sys.stderr)
+    if args.profile not in profiles or bool(args.parts) == bool(args.base):
+        print(f"reproduce needs either --parts DIR or --base IMG and a profile ({', '.join(profiles)})",
+              file=sys.stderr)
         return 2
 
+    profile = profiles[args.profile]
+    if not args.base:
+        return assemble_profile(args, Path(args.parts).resolve(), profile["sha256"])
+
+    base = Path(args.base).resolve()
+    if not base.is_file() or Path(args.out).resolve() == base:
+        print("reproduce needs an existing reference image and a different output path", file=sys.stderr)
+        return 2
+    digest = hashlib.sha256(base.read_bytes()).hexdigest()
+    if digest != profile["reference_sha256"]:
+        print(f"reference image SHA-256 mismatch for {args.profile}: expected "
+              f"{profile['reference_sha256']}, got {digest}", file=sys.stderr)
+        return 2
+    with tempfile.TemporaryDirectory(prefix="erhai-parts-") as staging:
+        parts_dir = Path(staging) / "parts"
+        code = run([PY, "tools/inspect-image", base, "--extract", parts_dir])
+        if code:
+            return code
+        args.against = args.against or str(base)
+        return assemble_profile(args, parts_dir, profile["sha256"])
+
+
+def assemble_profile(args, parts_dir, pinned):
     output = Path(args.out).resolve()
-    pinned = profiles[args.profile]["sha256"]
-    parts_dir = Path(args.parts).resolve()
     part_flags = []
     for flag, name in REPRO_PARTS.items():
         path = parts_dir / name

@@ -16,7 +16,13 @@ python tools/build reproduce --profile desktop --parts ./local-parts --out ./out
 
 ## 准备本机输入
 
-如果已经有自己的参考镜像，可将八个部件导出到一个新目录。本机原图也可传给组装命令的 `--against`，用于核对拆包结果。
+如果已有本机原始参考镜像，可以直接校验整图、解包并重新组装。
+
+```bash
+python tools/build reproduce --profile desktop --base ./erhai-repro-gpu.img --out ./out/erhai-desktop.img
+```
+
+如需逐项准备输入，可以先将八个部件导出到新目录，再用 `--parts` 组装。此时可传 `--against` 指定自己的参考图，用于核对拆包结果。
 
 ```bash
 python tools/inspect-image ./my-reference.img --extract ./local-parts
