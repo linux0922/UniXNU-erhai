@@ -127,6 +127,14 @@ was not linked for; `--prefix` takes a whole payload when you already have one.
 
 ## Quick start
 
+Set `ERHAI_BASE` to the directory containing the original local-UFS link recipe, its referenced
+file list and the matching objects if that directory lives outside the default path listed below.
+This setting supplies linker inputs. The `--base` argument supplies the boot image used for packaging.
+
+To build with standard sandbox checks, use `tools/build all --standard-permissions ...`. When running
+the stages manually, pass `--standard-permissions` to both `tools/build display` and
+`tools/build image`. An existing display archive must also have been built in that mode.
+
 ```bash
 tools/build doctor        # lists what is missing, does not guess
 tools/build inputs        # pinned third-party trees (baseline + A830 reference)

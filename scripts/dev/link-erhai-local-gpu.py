@@ -253,8 +253,8 @@ def link(args, stage):
             f"{recipe} is missing.\n"
             "The desktop profile relinks the kernel with a recorded link recipe and objects kept in the base\n"
             "image directory: link-command.json, link.filelist, bsd_init.o, NativeUfs.o and the USB/touch\n"
-            "objects built for that image. Point --baseline at such a directory, or use a profile that does\n"
-            "not relink (--auto-s9 --s9-readback without --gpu-addon-install).")
+            "objects built for that image. Point --baseline at such a directory when calling this linker,\n"
+            "or set ERHAI_BASE to that directory when using tools/build image or all.")
     command = json.loads(recipe.read_text())
     original_list = Path(command[command.index("-filelist") + 1])
     filelist = original_list.read_text().splitlines()

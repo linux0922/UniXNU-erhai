@@ -37,9 +37,15 @@ candidate has yet to boot. See the [reproduction profiles](REPRODUCE.md) for ful
 
 The repository sync passed the PCIe, Wi-Fi and MMIO host tests. All three assembly profiles were
 unpacked and compared with their original images using the maintainer's local parts. The updated
-display archive compiled under WSL. A standard-permission source link using the prepared local
-recipe reached the linked Mach-O check, which rejected it because it still contained
-`NativeSandboxGrant`. A clean source build that reaches the desktop remains open.
+display archive compiled under WSL. The display build now supports `--standard-permissions` to
+omit the experimental backlight grant. With that option for both display and kernel, the prepared
+local recipe linked and prelinked the BHI diagnostic sources with the standard sandbox checks.
+The resulting kernel payload SHA-256 is
+`dfc424596b637aa72262ae8d5dc75b6eb586c2aae90019c92110134a489ed541`.
+The standard-permission image, SHA-256
+`91282a90c85469d5eef65152989beab9ef66822c85d968d5dfdc4e4fdb93b4a8`,
+passed structural checks against the local BHI candidate. Only the kernel payload changed.
+Device testing and a clean source build that reaches the desktop remain open.
 
 The earlier backlight baseline is `Mu-erhai-local-ufs-smp8-a830-ngp-wifi-spmi-blguard.img`
 (`f2bbaa730410e3e8d75cec5558658de7e7d58ab9bb4157204b0eac42a7afe0cf`): it adds the Wi-Fi/SPMI work and boots **lit**

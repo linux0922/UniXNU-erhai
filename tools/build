@@ -351,6 +351,8 @@ def stage_display(args):
                "--out", args.display_out]
     if args.darwinboot:
         command += ["--darwinboot", args.darwinboot]
+    if args.standard_permissions:
+        command.append("--standard-permissions")
     return run(command)
 
 
@@ -546,6 +548,8 @@ def stage_image(args):
         command += ["--display-archive", args.display_archive]
     if args.reader:
         command += ["--reader", args.reader]
+    if args.standard_permissions:
+        command.append("--standard-permissions")
     if not args.display_archive:
         print("--display-archive is required (see docs/BUILD.md)", file=sys.stderr)
         return 2
@@ -701,6 +705,8 @@ def main():
     parser.add_argument("stage", choices=sorted(STAGES))
     parser.add_argument("--parts", help="directory of local inputs for reproduce")
     parser.add_argument("--profile", default="desktop", help="reproduce profile (default: desktop)")
+    parser.add_argument("--standard-permissions", action="store_true",
+                        help="build the display and kernel with standard sandbox checks")
     parser.add_argument("--base", help="base image carrying the GPU addon and trust bundle")
     parser.add_argument("--out", default="out/erhai.img")
     parser.add_argument("--work", default="work/inputs")
