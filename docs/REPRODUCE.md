@@ -23,7 +23,21 @@ python tools/build reproduce --profile desktop --parts ./local-parts --root-uuid
 
 这条命令生成目标设备的 ADT、从 setup 镜像提取带 splash 保留区的 DTB、使用仓库锁定的桌面启动配置并校验成品。若 `local-parts/` 已有匹配的 `erhai-splash.dtb`，可以省去 `--setup-boot`。setup 镜像要求的 SHA-256 为 `78bd6c5596e8d2a6740d6593830457233c35355ffc14965760ffea5dc6056a45`。
 
-**全新克隆仍无法自行产出上述五项输入。** 尤其是已实测内核载荷和匹配的 addon 尚未由公开源码构建链复现到同等实机结果。如果没有这些部件，当前入口会报告缺项。第三方目标设备的实测仍待完成。
+想编译新内核而非复用锁定的内核时，可用下一节的源码构建入口。第三方目标设备仍需单独实测。
+
+## 从源码生成桌面候选
+
+在 Linux 或 WSL 中使用已经完成引导编译和 ABI 审查的 XNU 树，备齐 [本机 USB 输入](BUILD.md#assemble-the-desktop-usb-and-touch-companion) 和桌面所需的固件、addon、信任数据及 Data seed。下面的一条命令会拉取依赖、生成 USB 配套归档和内核、生成 ADT 与 DTB，并组装成品：
+
+```bash
+tools/build all --skip tree --tree "$XNU_TREE" --unixnu "$UNIXNU_CHECKOUT" \
+  --darwinboot "$DARWINBOOT_DRIVER_DIR" --usb-source-inputs "$USB_INPUTS" \
+  --prelink-kernelcache "$KERNELCACHE_21H461" --setup-boot "$SETUP_BOOT" \
+  --prefix "$UEFI_PREFIX" --addon "$GPU_ADDON" --trust "$TRUST_CACHE" --data "$DATA_SEED" \
+  --root-uuid "$ROOT_UUID" --toml baseline/desktop/unixnu.toml --out out/erhai-desktop-source.img
+```
+
+先在当前终端设置目标设备的 `UNIXNU_UNIQUE_CHIP_ID`。也可以用 `--adt` 指向已为本机生成的 ADT。脚本会从本地 21H461 kernelcache 核对 USB ABI，生成全部 15 个归档成员所需的产物。已跑通的构建使用了准备好的 XNU 树和本机已有的引导前缀、GPU addon 及系统相关输入。构建成功后按 [Fastboot 步骤](INSTALL.md) 临时启动。桌面和 GPU 验收以 [实测记录](STATUS.md) 为准。
 
 ## 从本机已有参考镜像组装
 

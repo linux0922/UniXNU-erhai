@@ -173,7 +173,7 @@ python3 scripts/link-usb-source-kernel.py \
 
 对象构建会验证两个根卷清单的签名和块表，并把本机取得的 NT36536 固件嵌入触控对象。链接入口使用指定的配套 archive，检查目标内核走 USB 根卷等待路径。配套 archive 里的 USB 控制器、Native HID、CPU 和原版存储 ABI 绑定，以及把 `source-kernel.macho` 变成最终预链接内核的步骤，还待接入公开构建。当前从零复现会在这些阶段之前停下。
 
-本地 UFS 桌面配置可在对象构建时加 `--local-ufs`，生成早启触控、只读本地根卷入口及存储 ABI 绑定。相应的配套归档组装见 [桌面构建说明](BUILD.md#assemble-the-desktop-usb-and-touch-companion)。
+本地 UFS 桌面配置可在对象构建时加 `--local-ufs --kernelcache KERNELCACHE`，生成早启触控、只读本地根卷入口、USB 控制器及其 ABI 绑定等桌面配套对象。也可通过 `tools/build all --usb-source-inputs DIR --prelink-kernelcache KERNELCACHE` 串联构建。输入清单见 [桌面构建说明](BUILD.md#assemble-the-desktop-usb-and-touch-companion)。
 
 ## 生成 boot.img
 

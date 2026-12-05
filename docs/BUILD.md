@@ -150,31 +150,36 @@ recipe. The previously recorded recipe remains available when the variable is un
 
 ### Assemble the desktop USB and touch companion
 
-Run the object build described in [the USB source build guide](usb-source-build.md#编译和链接-usb-触控内核组件)
-with `--local-ufs`. This selects the read-only local root and the early touch used by the desktop,
-and generates six archive members from source, the verified owner manifests and the storage ABI audit. Then run:
+For a single source build invocation, pass `--usb-source-inputs DIR --prelink-kernelcache KERNELCACHE`
+to `tools/build image` or `tools/build all`. This builds all thirteen companion objects plus the
+matching HID source. The prepared XNU tree supplies the other two objects
+(`hid-original-bindings.o` and `NativeRamBlock.o`). Use `--unixnu` for the pinned UniXNU checkout
+described in the [USB source build guide](usb-source-build.md#编译和链接-usb-触控内核组件),
+and `--usb-clang` when the ARM64 iOS clang is outside the normal path.
+
+Put these files in `DIR`, using your own firmware and signed storage inputs:
+
+| File | Source |
+| --- | --- |
+| `build-pagani-battery.py`, `NativeKeyStoreEvents.cpp` | Pinned sources linked in the USB source build guide |
+| `nt36536-xn242.bin` | Matching OPD2413 touch firmware |
+| `storage-audit.json` | 21H461 storage ABI audit from the prepared tree |
+| `OS.manifest.bin`, `SystemOS.manifest.bin`, `owner-public.pem` | Signed manifests for the local volumes and the public verification key |
+
+The compiler verifies the signatures, extracts the storage imports from the compiled objects, and
+checks the USB class ABI against the hash-pinned original kernelcache before binding it.
+
+For manual runs, build the USB objects with `--local-ufs --kernelcache KERNELCACHE`, then run:
 
 ```bash
 python3 scripts/assemble-usb-companion.py --tree "$XNU_TREE" \
-    --usb-objects "$BUILD/usb-objects" --audited "$AUDITED_USB_OBJECTS" \
+    --usb-objects "$BUILD/usb-objects" \
     --output "$BUILD/usb-companion"
 ```
 
-The prepared tree supplies `hid-original-bindings.o` and `NativeRamBlock.o`. Supply the following
-seven objects and the matching HID source in `$AUDITED_USB_OBJECTS` from the 21H461 companion build:
-
-| Build area | Remaining inputs |
-| --- | --- |
-| USB controller | `PaganiUsb.late.o`, `usb-bindings.o` |
-| CPU and platform | `Sm8750Rpmh.o`, `ArmCpu.o`, `BootWatchdogPolicy.o` |
-| HID | `NativeHidInput.late.o`, `NativeHidInput.cpp` |
-| Verified root | `xnu_crypto.o` |
-
-The storage bindings are emitted only for the imported `IOBlockStorageDevice` symbols in the
-rebuilt mux and prepared RAM block object, using addresses in the pinned 21H461 ABI audit.
-
 Use `--usb-companion "$BUILD/usb-companion/libErhaiUsbArmCpu.a"` for the desktop source link.
 The archive assembler checks the root profile and writes the members in the tested link order.
+`--audited` remains available for a legacy separate directory of manually built platform objects.
 
 To build with standard sandbox checks, use `tools/build all --standard-permissions ...`. When running
 the stages manually, pass `--standard-permissions` to both `tools/build display` and

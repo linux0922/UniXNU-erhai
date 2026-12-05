@@ -196,6 +196,20 @@ Kernel SHA-256 `74070e9cb126cce22dfda4dfad7bec7b39dc206215c2459df16a215f4828b1a9
 Build sources digest `fc5bb79a659453cac62f592c9830200f2358b9c6994cdfc81ee3c7f873e67bf3`.
 The desktop candidate is pending device testing.
 
+The full companion now builds all seven previously supplied platform objects. The pinned prepared
+XNU tree and local 21H461 kernelcache qualify the controller ABI and provide the other prepared inputs.
+The rebuilt 15-member archive matches the legacy archive's global symbol interfaces.
+`tools/build all --usb-source-inputs … --prelink-kernelcache …` completed in an independent build
+directory with freshly fetched dependencies, a prepared XNU tree and local system payloads. It built
+the A830 and display archives, then packaged a desktop candidate without a donor image or the old
+`storage-build/` tree. Firmware, DTB, ADT, loader configuration, trust cache, Data seed and GPU addon
+matched the hardware-accepted desktop reference. This run reused a prepared XNU ABI tree.
+
+Source desktop image SHA-256 `f4d7905eb00422ddf911fb1aa6bcf7b4efecc572950586e061a41a1a494ce0ae`.
+Kernel SHA-256 `3ad6cf3fe6c5a22e6e2083d1a308ab66e78669c6317085e89be710428cec1328`.
+Build sources digest `4ddb89b3618ae34834cfc6564b6f3663d0f9ddf8c6837f7fd012ab8350ef1a47`.
+Offline inspection passed. Device testing is pending.
+
 So the honest statement of the boundary: the desktop profile relinks a kernel around objects kept next to a
 base image. Everything else — both archives, the ADT, the loader config, the DTB, the firmware, the container —
 builds from this repository. A clean environment reaches the link and stops there with a message that names the

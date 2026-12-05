@@ -171,6 +171,9 @@ def build(args, stage):
         ramblock = args.tree / "build/native-ram-block/NativeRamBlock.o"
         build_storage_bindings(audit, objects / "ErhaiMuxProbe.o", ramblock,
                                objects, stage, args.clang)
+        if args.kernelcache:
+            platform = runpy.run_path(str(DEVICE / "scripts/build-desktop-usb-platform.py"))
+            platform["build"](args, objects, stage / "desktop-platform", helper, cxx, cc)
     (objects / "profile.json").write_text(
         json.dumps({"root": "local-ufs" if args.local_ufs else "usb"}) + "\n", encoding="utf-8")
     objects.rename(args.output)
@@ -185,7 +188,11 @@ def main():
     parser.add_argument("--clang", required=True, help="LLVM clang for ARM64 iOS objects")
     parser.add_argument("--local-ufs", action="store_true",
                         help="build the read-only local-UFS root and early touch variant")
+    parser.add_argument("--kernelcache", type=lambda value: Path(value).resolve(),
+                        help="decompressed original 21H461 kernelcache for the full desktop companion")
     args = parser.parse_args()
+    if args.kernelcache and not args.local_ufs:
+        parser.error("--kernelcache requires --local-ufs")
     if args.output.exists():
         parser.error("output already exists")
     args.output.parent.mkdir(parents=True, exist_ok=True)

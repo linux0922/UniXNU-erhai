@@ -11,6 +11,7 @@ Only stages that are actually reproducible are implemented. The rest say what th
 need instead of pretending, because a half-true build script wastes more time than none.
 """
 import argparse
+import contextlib
 import hashlib
 import json
 import os
@@ -550,6 +551,36 @@ def build_driver_objects(home: Path) -> int:
                 "--out", str(home / "driver")])
 
 
+def build_usb_companion(args, folder):
+    """Build the desktop USB companion from a prepared XNU tree and local inputs."""
+    root = Path(args.usb_source_inputs).resolve()
+    paths = {
+        "compile-helper": root / "build-pagani-battery.py",
+        "keystore-source": root / "NativeKeyStoreEvents.cpp",
+        "touch-firmware": root / "nt36536-xn242.bin",
+        "storage-audit": root / "storage-audit.json",
+    }
+    for path in (*paths.values(), root / "OS.manifest.bin", root / "SystemOS.manifest.bin",
+                 root / "owner-public.pem"):
+        if not path.is_file():
+            print(f"Missing desktop USB input: {path}", file=sys.stderr)
+            return 2
+    tree = args.tree or str(Path.home() / "unixnu-pinned/out/erhai/tree")
+    unixnu = args.unixnu or str(Path.home() / "UniXNU")
+    objects = folder / "objects"
+    command = [PY, "scripts/build-usb-kernel-objects.py", "--tree", tree, "--unixnu", unixnu,
+               "--clang", args.usb_clang or "clang", "--local-ufs", "--usb-inputs", str(root),
+               "--kernelcache", str(Path(args.prelink_kernelcache).resolve()),
+               "--output", str(objects)]
+    for flag, path in paths.items():
+        command += [f"--{flag}", str(path)]
+    code = run(command)
+    if code:
+        return code
+    return run([PY, "scripts/assemble-usb-companion.py", "--tree", tree,
+                "--usb-objects", str(objects), "--output", str(folder / "companion")])
+
+
 def stage_image(args):
     """Compile the kernel and, when a base image is given, swap it in.
 
@@ -598,7 +629,14 @@ def stage_image(args):
         env["ERHAI_USB_COMPANION"] = str(Path(args.usb_companion).resolve())
     if args.prelink_kernelcache:
         env["ERHAI_PRELINK_KERNELCACHE"] = str(Path(args.prelink_kernelcache).resolve())
-    code = run(command, env=env)
+    with contextlib.ExitStack() as stack:
+        if args.usb_source_inputs:
+            folder = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="erhai-usb-")))
+            code = build_usb_companion(args, folder)
+            if code:
+                return code
+            env["ERHAI_USB_COMPANION"] = str(folder / "companion/libErhaiUsbArmCpu.a")
+        code = run(command, env=env)
     if code:
         return code
     if not args.base:
@@ -759,7 +797,10 @@ def main():
     parser.add_argument("--a830-home", help="directory with libErhaiS9Metal639.a, inputs/ and driver/")
     parser.add_argument("--display-archive", help="libErhaiPresentDisplay.late.a built from these sources")
     parser.add_argument("--reader", help="GpuAddonReader.o (default: compiled from drivers/Adreno830)")
-    parser.add_argument("--usb-companion", help="local-UFS libErhaiUsbArmCpu.a from assemble-usb-companion.py")
+    usb = parser.add_mutually_exclusive_group()
+    usb.add_argument("--usb-companion", help="local-UFS libErhaiUsbArmCpu.a from assemble-usb-companion.py")
+    usb.add_argument("--usb-source-inputs", help="local input directory for building the desktop USB companion")
+    parser.add_argument("--usb-clang", help="LLVM clang for desktop USB objects (default: clang on PATH)")
     parser.add_argument("--prelink-kernelcache", help="local decompressed original 21H461 kernelcache")
     parser.add_argument("--inputs", help="A830 inputs directory (default: ~/erhai-a830-s0/inputs)")
     parser.add_argument("--unixnu", help="UniXNU checkout that carries the SMMU kit (default: ~/UniXNU)")
@@ -802,6 +843,8 @@ def main():
     parser.add_argument("--prefix", help="whole UEFI payload (shim included) to put in front of the image")
     parser.add_argument("--fd", help="raw firmware volume; the donor's boot shim is prepended")
     args = parser.parse_args()
+    if args.usb_source_inputs and not args.prelink_kernelcache:
+        parser.error("--usb-source-inputs requires --prelink-kernelcache")
     return STAGES[args.stage](args)
 
 

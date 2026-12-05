@@ -10,7 +10,7 @@
 
 12 月 5 日实测的本地镜像（`46f277ac…`）可进入 GPU 桌面。12 月 3 日的 Wi-Fi 诊断镜像（`wifi-uiwait`）同样进入设置，并完成 WCN7860 枚举和 MHI 寄存器读回。联网和 BHI 候选仍待实机验证。
 
-新用户可按 [桌面一键组装说明](docs/REPRODUCE.md) 提供五个本机部件，由命令生成目标设备的 ADT 和板级 DTB 并组装镜像。有本机参考镜像时，可直接用 `python tools/build reproduce --base ./erhai-repro-gpu.img`。当前从全新克隆仍无法独立构建出已实测的桌面镜像。
+新用户可按 [桌面构建说明](docs/REPRODUCE.md) 选择组装或源码构建。源码入口能自动生成 USB 配套归档和桌面候选内核，需要准备好的 XNU 树和本机输入。有本机参考镜像时，也可直接用 `python tools/build reproduce --base ./erhai-repro-gpu.img`。各候选能否进入桌面以 [实测状态](docs/STATUS.md) 为准。
 
 ## 自己构建
 

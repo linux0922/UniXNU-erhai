@@ -10,7 +10,8 @@ from pathlib import Path
 
 
 def assemble(args, staging):
-    rebuilt, prepared, audited = args.usb_objects, args.tree / "build", args.audited
+    rebuilt, prepared = args.usb_objects, args.tree / "build"
+    audited = args.audited or rebuilt
     profile = json.loads((rebuilt / "profile.json").read_text(encoding="utf-8"))
     if profile.get("root") != "local-ufs":
         raise ValueError("build the USB objects with --local-ufs for the desktop archive")
@@ -59,8 +60,10 @@ def assemble(args, staging):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ("tree", "usb-objects", "audited", "output"):
+    for name in ("tree", "usb-objects", "output"):
         parser.add_argument(f"--{name}", type=lambda value: Path(value).resolve(), required=True)
+    parser.add_argument("--audited", type=lambda value: Path(value).resolve(),
+                        help="legacy separate directory for platform objects")
     args = parser.parse_args()
     if args.output.exists():
         parser.error("output directory already exists")
