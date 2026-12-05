@@ -317,17 +317,22 @@ extern "C" void erhai_dpu_flip_test(char *out, unsigned capacity)
         recipe["compile_one"]((record, wifi_source, wifi_object, flags + wifi_include))
         objects.append(wifi_object)
     defined, _ = recipe["symbols"](objects)
-    # The baseline kernel is the one inside the maintainer's base image; it is what tells this stage
-    # which names the running kernel already defines. Without it nothing is renamed, and a collision
-    # shows up in the link instead of here - which is a worse error message but not a wrong image.
+    local_hash = "__ZN18NativeAdrenoSha2564hashEPKhmPh"
+    # The local-root link combines the USB/SMMU archive with the standalone SHA-256 object.
+    # Their names suffice to do the same isolation when there is no reference kernel.
     if args.baseline and Path(args.baseline).is_file():
         baseline = set(subprocess.check_output(
             ["llvm-nm", "-gj", "--defined-only", args.baseline], text=True).splitlines())
+    elif args.baseline_archive:
+        if not args.baseline_archive.is_file():
+            raise ValueError(f"Missing USB archive for GPU symbol isolation: {args.baseline_archive}")
+        baseline = set(subprocess.check_output(
+            ["llvm-nm", "-gj", "--defined-only", args.baseline_archive], text=True).splitlines())
+        baseline.add(local_hash)
     else:
         print(f"  no baseline kernel at {args.baseline}: symbol isolation is left to the link")
         baseline = set()
     duplicates = {name for name in baseline if defined.get(name) == "strong"}
-    local_hash = "__ZN18NativeAdrenoSha2564hashEPKhmPh"
     if any(not name.startswith(("_ArmSmmu4K", "_Sm8750")) and name != local_hash for name in duplicates):
         raise ValueError(f"Unexpected strong GPU/base symbol overlap: {duplicates}")
     # Keep the GPU's pinned support routines separate from the active touch/UFS ABI.
@@ -353,6 +358,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("source", "tree", "reference", "inputs", "driver", "baseline", "output"):
         parser.add_argument(f"--{name}", type=lambda value: Path(value).resolve(), required=True)
+    parser.add_argument("--baseline-archive", type=lambda value: Path(value).resolve(),
+                        help="USB archive for symbol isolation if the reference kernel is absent")
     parser.add_argument("--stop-after", choices=STOP_STAGES, default="inputs",
                         help="last permitted stage of the GPU diagnostic")
     check = parser.add_mutually_exclusive_group()

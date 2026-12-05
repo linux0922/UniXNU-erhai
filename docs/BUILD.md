@@ -130,8 +130,12 @@ was not linked for; `--prefix` takes a whole payload when you already have one.
 Set `ERHAI_BASE` to the directory with the local-UFS companion build if it lives outside the default
 path listed below. Without a saved `link-command.json`, the linker derives the command and file list
 from the prepared XNU tree. It also rebuilds `bsd_init.o` from the prepared source and compile record.
-The fallback still needs the matching `storage-build/`, `NativeAdrenoSha256.o` and `libErhaiExt4.a`.
-The A830 build also reads a reference `source-kernel.macho` from that directory. Set `ERHAI_XNU_LD`
+When the reference objects are absent, the linker builds `NativeAdrenoSha256.o` from
+`drivers/Adreno830` and `libErhaiExt4.a` from the revision in `baseline/PIN-LWEXT4`.
+`tools/build inputs` fetches lwext4. Set `ERHAI_LWEXT4_SOURCE` to use an existing checkout of that revision.
+The fallback still needs the matching `storage-build/`. When the old `source-kernel.macho` is
+absent, A830 symbol isolation uses the USB companion archive and the standalone SHA-256 symbol.
+Set `ERHAI_XNU_LD`
 if the Mach-O linker is installed outside the default Linux toolchain path.
 The separate `--base` argument supplies the boot image used for packaging.
 

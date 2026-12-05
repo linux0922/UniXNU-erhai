@@ -301,6 +301,46 @@ def prepared_link_command(args, objects, archive_name):
             *prepared_archives, str(args.baseline / "libErhaiExt4.a")]
 
 
+def supply_storage_libraries(command, objects, baseline, stage):
+    """Build local-root helper objects when a reference build does not supply them."""
+    compat = Path(__file__).resolve().with_name("ext4-compat")
+    repo = compat.parents[2]
+    compiler = [command[0], "--target=arm64-apple-ios17.0", "-ffreestanding", "-nostdlibinc",
+                "-O2", "-fno-builtin", "-mgeneral-regs-only", "-I", str(compat)]
+    for index, value in enumerate(command):
+        name = Path(value).name
+        if name not in {"NativeAdrenoSha256.o", "libErhaiExt4.a"} or (objects / value).is_file():
+            continue
+        output = stage / name
+        if name == "NativeAdrenoSha256.o":
+            source = repo / "drivers/Adreno830/NativeAdrenoSha256.cpp"
+            subprocess.run([*compiler, "-fstack-protector-strong", "-c", source, "-o", output],
+                           cwd=objects, check=True)
+        else:
+            lwext4 = Path(os.environ.get("ERHAI_LWEXT4_SOURCE") or baseline.parent / "lwext4").resolve()
+            if not (lwext4 / "src/ext4.c").is_file():
+                raise ValueError(f"lwext4 sources missing at {lwext4}; run tools/build inputs "
+                                 "or set ERHAI_LWEXT4_SOURCE to the pinned checkout")
+            flags = ["-I", str(lwext4 / "include"), "-fno-stack-protector",
+                     "-Dstrcpy=erhai_ext4_strcpy", "-DCONFIG_USE_DEFAULT_CFG=1",
+                     "-DCONFIG_HAVE_OWN_ERRNO=1", "-DCONFIG_DEBUG_PRINTF=0",
+                     "-DCONFIG_DEBUG_ASSERT=0", "-DCONFIG_UNALIGNED_ACCESS=1",
+                     "-DCONFIG_USE_USER_MALLOC=1", "-DCONFIG_JOURNALING_ENABLE=0"]
+            units = ("ext4", "ext4_balloc", "ext4_bcache", "ext4_bitmap", "ext4_block_group",
+                     "ext4_blockdev", "ext4_crc32", "ext4_debug", "ext4_dir", "ext4_dir_idx",
+                     "ext4_extent", "ext4_fs", "ext4_hash", "ext4_ialloc", "ext4_inode",
+                     "ext4_journal", "ext4_super", "ext4_trans", "ext4_xattr")
+            members = []
+            for unit in units:
+                member = stage / f"{unit}.o"
+                subprocess.run([*compiler, *flags, "-c", lwext4 / "src" / f"{unit}.c", "-o", member],
+                               cwd=objects, check=True)
+                members.append(member)
+            subprocess.run(["llvm-ar", "--format=darwin", "rcs", output, *members], check=True)
+        command[index] = str(output)
+        print(f"Built {name} from source")
+
+
 def link(args, stage):
     baseline = Path(os.environ.get("ERHAI_BASELINE") or (Path(__file__).parent / "erhai-public-baseline"))
     scripts = baseline / "scripts"
@@ -1092,6 +1132,7 @@ erhai_s9_proc_cpu_ms(proc_t proc)
     command.append(archive_flag + str(args.gpu_archive))
     if args.gpu_addon_reader:
         command.append(str(args.gpu_addon_reader.resolve()))
+    supply_storage_libraries(command, objects, baseline, stage)
     result = subprocess.run(command, cwd=objects, capture_output=True, text=True)
     if result.returncode:
         # The linker's complaint is the only useful thing here, and `check=True` used to swallow it.

@@ -3,6 +3,7 @@ set -euo pipefail
 scripts=$(dirname "$(realpath "$0")")
 recovery=${ERHAI_RECOVERY:-$HOME/erhai-ram-recovery-v2}
 base=${ERHAI_BASE:-$recovery/recovery-local-ufs-touch-nt36536-hid-early-auto}
+baseline_archive="$base/storage-build/build/pagani-usb/libErhaiUsbArmCpu.a"
 gpu=${ERHAI_A830_HOME:-$HOME/erhai-a830-s0}
 tree=${ERHAI_TREE:-$HOME/unixnu-pinned/out/erhai/tree}
 work_root=${ERHAI_WORK:-$PWD/work}
@@ -62,6 +63,7 @@ if (( ${#triangle_options[@]} )); then
         --tree "$gpu/tree" --reference "$reference" \
         --inputs "$gpu/inputs" --driver "$gpu/driver" \
         --baseline "$base/source-kernel.macho" \
+        --baseline-archive "$baseline_archive" \
         --output "$candidate/triangle-build.a" \
         --stop-after fence --present "${triangle_options[@]}"
     for object in ErhaiGpuInputsProbe.o Adreno830Start.o Sm8750Rpmh.platform.o; do
@@ -120,6 +122,7 @@ for option in "${@:2}"; do
             --tree "$gpu/tree" --reference "$reference" \
             --inputs "$gpu/inputs" --driver "$gpu/driver" \
             --baseline "$base/source-kernel.macho" \
+            --baseline-archive "$baseline_archive" \
             --output "$candidate/s9-readback-build.a" \
             --stop-after metal --present --s9-readback "${probe_options[@]}"
         # All nine, including the five Wi-Fi/PCIe objects: Adreno830Start.o calls into them from

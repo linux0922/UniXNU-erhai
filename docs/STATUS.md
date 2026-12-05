@@ -164,6 +164,19 @@ The prepared-tree linker was tested with a companion input directory that omitte
 Before prelink, the rebuilt kernel matched the legacy recipe's code, data and 52,254 symbols.
 The companion storage/USB build and prelink inputs still came from the maintainer's build.
 
+The next clean-input trial omitted both the reference SHA-256 object and the ext4 archive. The linker
+built both from source, and the 19-member lwext4 archive matched the original export and external
+reference sets. The SHA-256 object exported the same function, with an additional reference to the
+kernel's `memset`. Link, prelink, packing and readback passed with standard permissions. The image
+SHA-256 is `fca09c77840eee65452c90b1f96050c65f9d0bd37ca061c025af165c8e30183f`
+and the kernel payload SHA-256 is `66b7766aba7b35d1b183676b75375ae3daedc54bb4667fe11a34e8cd017f6456`.
+The next build also omitted the A830 reference kernel. Symbol isolation used the USB companion
+archive and the standalone SHA-256 export. The source kernels match across code, data and all
+52,254 defined symbols. The packaged image passed structural verification, SHA-256
+`7385f23d43376e8410d5d942b8ed23217c90d8e1231106c136152f5c8b32dc28`.
+The BHI candidates await device testing. The USB/touch companion build and Apple prelink inputs
+remain dependencies of the source path.
+
 So the honest statement of the boundary: the desktop profile relinks a kernel around objects kept next to a
 base image. Everything else — both archives, the ADT, the loader config, the DTB, the firmware, the container —
 builds from this repository. A clean environment reaches the link and stops there with a message that names the
