@@ -32,8 +32,8 @@ On 2026-12-03, `wifi-uiwait` reached Settings → General with the backlight vis
 showed `CS=1/9/110e17cb B=40400004/100000/1/200000` and
 `MHI MMIO=1 LEN=00000100 STATUS=00000000`. The `wifi-bhi` candidate adds read-only
 `VER/BHI/BHIE/EE` after 16 retired frames with bus mastering disabled. Host tests and image readback
-passed for the local candidate. OPD2413 was unavailable over ADB and Fastboot on December 5, so the
-candidate has yet to boot. See the [reproduction profiles](REPRODUCE.md) for full reference hashes.
+passed for the local candidate. The original `wifi-bhi` reference image still awaits its own
+device test. See the [reproduction profiles](REPRODUCE.md) for full reference hashes.
 
 The repository sync passed the PCIe, Wi-Fi and MMIO host tests. All three assembly profiles were
 unpacked and compared with their original images using the maintainer's local parts. The updated
@@ -46,7 +46,22 @@ The standard-permission image, SHA-256
 `91282a90c85469d5eef65152989beab9ef66822c85d968d5dfdc4e4fdb93b4a8`,
 passed structural checks against the local BHI candidate. Only the kernel payload changed.
 On 2026-12-05 OPD2413 Fastboot reported `OKAY` for sending and temporarily booting that
-standard-permission image. The screen result and BHI register values are pending.
+standard-permission image. The maintainer's photo shows a stall before the first presented frame.
+
+```text
+ROOT early touch HID start
+PRESENT state=0 frames=0 direct=0
+PID 1: loader entered
+PID 1: first SVC ESR=0000000056000080 PC=0000000100ccf78c
+PID 1 syscall 0x00000000000000c5
+PID 1: first page fault ESR=0000000092000007 PC=0000000100cc5a30
+PID 1 FAR 0x0000000100bf2000
+```
+
+The static loader banner still reads `expanding verified kernel`, while the live XNU trace shows
+PID 1 setup and userspace traps. The trap logger records only the first event in each category,
+so the first page fault does not identify the stall. No `MHI MMIO` row was observed. The
+frame-gated BHI readback requires 16 retired frames, so this boot produced no BHI evidence.
 A clean source build that reaches the desktop remains open.
 
 The Windows `desktop` reassembly was temporarily booted on OPD2413 on 2026-12-05
