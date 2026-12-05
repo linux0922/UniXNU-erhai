@@ -239,6 +239,28 @@ static void erhai_usb_cable_progress(const char *label) {
         raise ValueError("USB trace changed the archive member list")
 
 
+def local_root_bsd_init(source):
+    usb_root = '''\textern bool erhai_wait_for_usb_root(void);
+\tboot_progress_stage("waiting for verified USB root volumes");
+\tif (!erhai_wait_for_usb_root()) {
+\t\tpanic("verified USB OS/SystemOS media did not become ready");
+\t}
+'''
+    local_root = '''\textern bool erhai_start_local_root(void);
+\tboot_progress_stage("starting read-only local iPadOS volumes");
+\tif (!erhai_start_local_root()) {
+\t\tpanic("verified local OS/SystemOS media did not become ready");
+\t}
+
+\t/* The local volumes already own their read-only backend. USB is diagnostics only. */
+\textern void erhai_usb_start(void);
+\terhai_usb_start();
+'''
+    if source.count(usb_root) != 1:
+        raise ValueError("Expected one verified USB root block in the prepared BSD init source")
+    return source.replace(usb_root, local_root)
+
+
 def link(args, stage):
     baseline = Path(os.environ.get("ERHAI_BASELINE") or (Path(__file__).parent / "erhai-public-baseline"))
     scripts = baseline / "scripts"
@@ -252,7 +274,7 @@ def link(args, stage):
         raise SystemExit(
             f"{recipe} is missing.\n"
             "The desktop profile relinks the kernel with a recorded link recipe and objects kept in the base\n"
-            "image directory: link-command.json, link.filelist, bsd_init.o, NativeUfs.o and the USB/touch\n"
+            "image directory: link-command.json, link.filelist, NativeUfs.o and the USB/touch\n"
             "objects built for that image. Point --baseline at such a directory when calling this linker,\n"
             "or set ERHAI_BASE to that directory when using tools/build image or all.")
     command = json.loads(recipe.read_text())
@@ -303,15 +325,14 @@ def link(args, stage):
         bindfs_source = (addon_xnu / paths[1]).read_text()
         common["rebuild"](objects / "bsd/DEVELOPMENT/bind_vfsops.o",
                           filelist, addon_xnu, lambda _original: bindfs_source)
-    if str(args.baseline / "bsd_init.o") not in filelist:
-        raise ValueError("The reference link lacks the local root mount entry")
+    bsd = args.baseline / "bsd_init.o"
+    record = objects / "bsd/DEVELOPMENT/bsd_init.o"
+    if filelist.count(str(bsd)) != 1:
+        raise ValueError("Expected one BSD init entry in the reference link recipe")
+    filelist[filelist.index(str(bsd))] = str(record)
     if args.wait_for_smp or args.boot_handoff:
-        bsd = args.baseline / "bsd_init.o"
-        record = objects / "bsd/DEVELOPMENT/bsd_init.o"
-        filelist[filelist.index(str(bsd))] = str(record)
-
-        def wait_before_local_root(_source):
-            source = bsd.with_suffix(".c").read_text()
+        def wait_before_local_root(source):
+            source = local_root_bsd_init(source)
             marker = '\tboot_progress_stage("starting read-only local iPadOS volumes");'
             if source.count(marker) != 1:
                 raise ValueError("Unexpected local root entry")
@@ -955,6 +976,8 @@ erhai_s9_proc_cpu_ms(proc_t proc)
             return source
 
         common["rebuild"](record, filelist, stage, wait_before_local_root)
+    else:
+        common["rebuild"](record, filelist, stage, local_root_bsd_init)
     if args.boot_handoff:
         def show_pid1_entry(source):
             if args.gpu_addon_install:

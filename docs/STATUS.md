@@ -47,6 +47,12 @@ The standard-permission image, SHA-256
 passed structural checks against the local BHI candidate. Only the kernel payload changed.
 Device testing and a clean source build that reaches the desktop remain open.
 
+The Windows `desktop` reassembly was temporarily booted on OPD2413 on 2026-12-05
+(`90789c3bb8e5934a1708a45e76af983b3499113c0b6ff7ef9673743094a80f67`).
+Fastboot reported `OKAY` for sending and booting. The maintainer confirmed the desktop,
+swipe gestures and brightness adjustment. GPU handoff counters and colour were not recorded on this run.
+The compressed kernel matched the desktop reference (`25605f7d…`).
+
 The earlier backlight baseline is `Mu-erhai-local-ufs-smp8-a830-ngp-wifi-spmi-blguard.img`
 (`f2bbaa730410e3e8d75cec5558658de7e7d58ab9bb4157204b0eac42a7afe0cf`): it adds the Wi-Fi/SPMI work and boots **lit**
 without help. Two findings from getting there:
@@ -124,6 +130,11 @@ exact argument list and object list the accepted kernel was built with. Copying 
 either — the same directory supplies `bsd_init.o` (patched, and different from the tree's copy), `NativeUfs.o`,
 and the USB/touch objects this profile links. Those are artefacts of the earlier USB-boot lane; rebuilding them
 from source is a project of its own, and the result would need a device to validate.
+
+The local-root BSD init transformation now starts from the prepared XNU source and compile record.
+The original `bsd_init.c` and `bsd_init.o` files are no longer read. The updated linker passed link
+and prelink with standard permissions. Its comparison with the previous candidate found the same
+52,254 symbols, with differences limited to prelink information and linker metadata.
 
 So the honest statement of the boundary: the desktop profile relinks a kernel around objects kept next to a
 base image. Everything else — both archives, the ADT, the loader config, the DTB, the firmware, the container —

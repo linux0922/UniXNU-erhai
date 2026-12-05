@@ -36,6 +36,8 @@ python tools/inspect-image ./my-reference.img --extract ./local-parts
 | `kernel.macho.adt` | 根据本机 chip ID 和 UFS 系统卷 UUID 生成，见 [BUILD.md](BUILD.md) |
 | `kernel.macho.trustcache`、`data.dbrdisk` | 与本机系统和 GPU addon 匹配的信任数据和 Data seed |
 
-组装前检查通用部件的 SHA-256，组装后回读校验，再写入目标路径。组装会生成新的容器，整镜像哈希可能随 FAT 布局、压缩器和本机输入变化。组装产物仍待独立实机验收。
+组装前检查通用部件的 SHA-256，组装后回读校验，再写入目标路径。组装会生成新的容器，整镜像哈希可能随 FAT 布局、压缩器和本机输入变化。
+
+`desktop` 已用 Windows 一键重组后在 OPD2413 上临时启动。维护者实测可进入桌面、滑动和调节亮度。对应重组镜像 SHA-256 为 `90789c3bb8e5934a1708a45e76af983b3499113c0b6ff7ef9673743094a80f67`。本轮未记录 GPU 交帧计数。
 
 仓库提供组装工具、驱动源码和哈希清单。内核载荷、系统卷和本机输入由使用者准备。从全新克隆开始的源码编译使用 [BUILD.md](BUILD.md) 中的 `tools/build all`，目前仍依赖原始链接配方及配套构建对象，已知源码构建镜像曾停在内核展开阶段。

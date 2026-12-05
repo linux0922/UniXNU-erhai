@@ -130,6 +130,9 @@ was not linked for; `--prefix` takes a whole payload when you already have one.
 Set `ERHAI_BASE` to the directory containing the original local-UFS link recipe, its referenced
 file list and the matching objects if that directory lives outside the default path listed below.
 This setting supplies linker inputs. The `--base` argument supplies the boot image used for packaging.
+The linker rebuilds `bsd_init.o` from the prepared XNU source and its compile record. The old pathname
+remains in the reference file list as the slot to replace. The original BSD init source copy and
+object from `ERHAI_BASE` are no longer required.
 
 To build with standard sandbox checks, use `tools/build all --standard-permissions ...`. When running
 the stages manually, pass `--standard-permissions` to both `tools/build display` and
