@@ -56,6 +56,31 @@ without help. Two findings from getting there:
 | `GpuAddonReader.o` | ✅ | `scripts/dev/build-addon-reader.py --tree <prepared tree>` — compiled from `drivers/Adreno830/GpuAddonReader.cpp`; `tools/build image` does it when `--reader` is absent |
 | Prepared UniXNU tree | ⚠️ input | `tools/build tree` — `./unixnu --prepare`, needs network the first time |
 
+### The sources as they stand build a kernel that does not start
+
+Booted on 2026-12-05, three images, same device, same fastboot:
+
+| image | kernel | ABL | result |
+| --- | --- | --- | --- |
+| `erhai-repro-gpu.img` (`46f277ac`) | `25605f7d`, 12-01 | accepted | **desktop, colour/brightness/swipe correct** |
+| `erhai-hdr.img` (today, 42 args) | `fbd3afbd` | accepted | stops at `RAM RECOVERY 2 - expanding verified kernel`, `PRESENT frames=0` |
+| `erhai-nowifi.img` (today, 39 args) | `fbd3afbd` | accepted | same stop |
+
+Dropping the three `erhai-wifi-*` arguments made no difference to the stop, so the arguments are not the
+cause. Comparing the two kernels' symbols: today's has 52,233 defined against 52,136, and 97 of the extra
+ones belong to five Wi-Fi/PCIe members — `ErhaiWifi`, `ErhaiWifiMmio`, `ErhaiPcie`, `ErhaiPcieGcc`,
+`ErhaiQmpV7` — plus `Sm8750RpmhReadBcm` and `adreno830_wifi_readback_ready`. Three symbols went the other
+way, all of them the old backlight-trace drawing.
+
+Those members cannot be left out of the archive: `Adreno830Start.cpp` calls `ErhaiWifiMmio::bind`,
+`bindMappedBus` and `ErhaiWifi::start` from `readErhaiWifiVrm`, so removing them is an undefined-symbol
+link failure, which is exactly what happened when this was tried. The Wi-Fi work is therefore on the boot
+path whether or not its boot arguments are passed, and a kernel built from these sources stops there.
+
+What would fix it is a compile-time switch that leaves the whole `readErhaiWifiVrm` block, its static
+tables and its calls out of the kernel until that work is finished. That is a change to the driver, not to
+the packaging, and it needs the device to validate.
+
 ### How far a clean environment gets, and where it stops
 
 On 2026-12-03 a fresh `$HOME` was given nothing but this repository, a prepared tree and the three parts a

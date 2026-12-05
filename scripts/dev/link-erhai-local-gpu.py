@@ -974,7 +974,10 @@ erhai_s9_proc_cpu_ms(proc_t proc)
     command.append(archive_flag + str(args.gpu_archive))
     if args.gpu_addon_reader:
         command.append(str(args.gpu_addon_reader.resolve()))
-    subprocess.run(command, cwd=objects, check=True)
+    result = subprocess.run(command, cwd=objects, capture_output=True, text=True)
+    if result.returncode:
+        # The linker's complaint is the only useful thing here, and `check=True` used to swallow it.
+        raise SystemExit("link failed://n" + (result.stderr or result.stdout)[-4000:])
     subprocess.run([sys.executable, args.tree / "scripts/seal-source-crypto-kernel.py", kernel],
                    cwd=args.tree, check=True)
     symbols = set(subprocess.check_output(["llvm-nm", "--defined-only", "-j", kernel], text=True).splitlines())

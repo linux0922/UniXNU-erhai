@@ -122,6 +122,10 @@ for option in "${@:2}"; do
             --baseline "$base/source-kernel.macho" \
             --output "$candidate/s9-readback-build.a" \
             --stop-after metal --present --s9-readback "${probe_options[@]}"
+        # All nine, including the five Wi-Fi/PCIe objects: Adreno830Start.o calls into them from
+        # readErhaiWifiVrm, so dropping them is an undefined-symbol link failure, not a smaller kernel.
+        # That coupling is why a kernel built from today's sources carries Wi-Fi code and stops at
+        # "RAM RECOVERY 2 - expanding verified kernel"; see docs/STATUS.md.
         for object in "${probe_objects[@]}"; do
             llvm-ar p "$candidate/s9-readback-build.a" "$object" > "$candidate/$object"
             llvm-ar --format=darwin r "$gpu_archive" "$candidate/$object"
