@@ -177,6 +177,11 @@ archive and the standalone SHA-256 export. The source kernels match across code,
 The BHI candidates await device testing. The USB/touch companion build and Apple prelink inputs
 remain dependencies of the source path.
 
+The same linked input was prelinked using just the prepared tree, board settings and the SHA-256
+verified original kernelcache. The private prelink command JSON was absent. The prelinked Mach-O
+and the compressed payload (`ce9a0933e358845ebb060f6c173488d32e407d1290ab2b29c6de297959871ef6`)
+were byte-identical to the outputs produced with the saved command.
+
 So the honest statement of the boundary: the desktop profile relinks a kernel around objects kept next to a
 base image. Everything else — both archives, the ADT, the loader config, the DTB, the firmware, the container —
 builds from this repository. A clean environment reaches the link and stops there with a message that names the

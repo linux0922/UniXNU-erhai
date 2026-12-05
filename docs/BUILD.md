@@ -139,6 +139,11 @@ Set `ERHAI_XNU_LD`
 if the Mach-O linker is installed outside the default Linux toolchain path.
 The separate `--base` argument supplies the boot image used for packaging.
 
+Set `ERHAI_PRELINK_KERNELCACHE` to the decompressed original 21H461 kernelcache obtained from your
+own iPadOS input. The prelink stage checks its SHA-256 against `board.toml` and uses the prepared
+tree's prelink tool and the board's root list. This replaces the private `amfi/prelink-command.json`
+recipe. The previously recorded recipe remains available when the variable is unset.
+
 To build with standard sandbox checks, use `tools/build all --standard-permissions ...`. When running
 the stages manually, pass `--standard-permissions` to both `tools/build display` and
 `tools/build image`. An existing display archive must also have been built in that mode.
