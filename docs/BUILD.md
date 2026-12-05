@@ -3,6 +3,10 @@
 Target: OnePlus Pad 2 Pro **OPD2413** (`erhai`, SM8750 + Adreno 830), iPadOS **17.7.11 / 21H461**, booted with
 `fastboot boot` from RAM. Nothing here writes a partition.
 
+For a local baseline with pinned kernel, firmware, DTB, addon and loader configuration,
+see [one-command image assembly](REPRODUCE.md). The source build below uses a prepared tree
+and the original link recipe.
+
 ## Checking a build without hardware
 
 ```bash

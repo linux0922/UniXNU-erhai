@@ -638,6 +638,28 @@ erhai_s9_desktop_worker(void *arg, wait_result_t result)
 \t\t\tvisible = backlight_rows[page - 11];
 \t\t}
 """
+                        elif args.s9_handoff_status:
+                            panel_body = panel_body.replace("[11][76]", "[15][76]").replace("page < 11", "page < 15")
+                            panel_body = panel_body.replace("page == 4 || page >= 6",
+                                                            "page == 4 || (page >= 6 && page < 13)")
+                            source = source.replace("const char *rows[11];", "const char *rows[15];", 1)
+                            panel_body += """
+\t\tif (page == 13) {
+\t\t\textern void erhai_gop_handoff_banner(char *, unsigned int);
+\t\t\terhai_gop_handoff_banner(client, sizeof(panel[page]));
+\t\t\tvisible = client;
+\t\t} else if (page == 14) {
+\t\t\textern volatile unsigned int native_legacy_swap_accepted_count, native_legacy_swap_rejected_count;
+\t\t\textern volatile unsigned int native_legacy_rej_reason;
+\t\t\textern volatile int native_legacy_transfer_status;
+\t\t\tsnprintf(client, sizeof(panel[page]), "SWAP accepted=%u rejected=%u why=%u copy=%08x",
+\t\t\t    __atomic_load_n(&native_legacy_swap_accepted_count, __ATOMIC_RELAXED),
+\t\t\t    __atomic_load_n(&native_legacy_swap_rejected_count, __ATOMIC_RELAXED),
+\t\t\t    __atomic_load_n(&native_legacy_rej_reason, __ATOMIC_RELAXED),
+\t\t\t    (unsigned)__atomic_load_n(&native_legacy_transfer_status, __ATOMIC_RELAXED));
+\t\t\tvisible = client;
+\t\t}
+"""
                         else:
                             panel_body = panel_body.replace("[11][76]", "[13][76]").replace("page < 11", "page < 13")
                             source = source.replace("const char *rows[11];", "const char *rows[13];", 1)
@@ -645,6 +667,43 @@ erhai_s9_desktop_worker(void *arg, wait_result_t result)
 \t\trows[page] = visible;
 \t\t}
 \t\terhai_s9_desktop_panel(rows, sizeof(rows) / sizeof(rows[0]));""" + source[end + len(display):]
+                        if args.s9_ui_wait:
+                            sampler = "static int\nerhai_s9_find_ui_process"
+                            source = source.replace(sampler, """extern void erhai_s9_sample_ui_wait(proc_t, const char *, char *, unsigned);
+struct erhai_ui_wait_rows {
+\tchar springboard[76];
+\tchar backboard[76];
+};
+
+static int
+erhai_s9_find_ui_wait(proc_t proc, void *argument)
+{
+\tstruct erhai_ui_wait_rows *rows = argument;
+\tconst char *name = proc_best_name(proc);
+\tif (name && strcmp(name, "SpringBoard") == 0)
+\t\terhai_s9_sample_ui_wait(proc, "SB", rows->springboard, sizeof(rows->springboard));
+\tif (name && strcmp(name, "backboardd") == 0)
+\t\terhai_s9_sample_ui_wait(proc, "BB", rows->backboard, sizeof(rows->backboard));
+\treturn PROC_RETURNED;
+}
+
+""" + sampler, 1)
+                            rows_anchor = "\t\tconst char *rows[15];"
+                            source = source.replace(rows_anchor, """\t\tstatic struct erhai_ui_wait_rows waits;
+\t\tstatic unsigned int previous_retired;
+\t\tif ((sample % 16) == 0) {
+\t\t\tconst unsigned int retired = __atomic_load_n(&native_legacy_retired_frames, __ATOMIC_RELAXED);
+\t\t\twaits = (struct erhai_ui_wait_rows){0};
+\t\t\tif (sample >= 64 && retired < 16 && retired == previous_retired)
+\t\t\t\tproc_iterate(PROC_ALLPROCLIST | PROC_NOWAITTRANS,
+\t\t\t\t    erhai_s9_find_ui_wait, &waits, NULL, NULL);
+\t\t\tprevious_retired = retired;
+\t\t}
+""" + rows_anchor, 1)
+                            assign = "\t\trows[page] = visible;"
+                            source = source.replace(assign, """\t\tif (page == 1 && waits.springboard[0]) visible = waits.springboard;
+\t\tif (page == 6 && waits.backboard[0]) visible = waits.backboard;
+""" + assign, 1)
                         if args.backlight_panel:
                             source = source.replace("const char *rows[11];", "const char *rows[15];", 1)
                             loop = "\tfor (unsigned int sample = 0; sample < 1200; ++sample) {"
@@ -921,7 +980,7 @@ erhai_s9_proc_cpu_ms(proc_t proc)
 \t\t}
 """
             source = source.replace(anchor, probe + anchor)
-            if args.s9_dpu_late_arm:
+            if args.s9_dpu_late_arm or args.s9_ui_wait:
                 source += "\n" + Path(__file__).with_name("erhai-boot-ui-wait.inc").read_text()
             return source
 
@@ -1020,6 +1079,10 @@ if __name__ == "__main__":
     parser.add_argument("--gpu-addon-install", action="store_true")
     parser.add_argument("--brief-desktop-panel", action="store_true")
     parser.add_argument("--backlight-panel", action="store_true")
+    parser.add_argument("--s9-ui-wait", action="store_true",
+                        help="Show bounded startup wait samples after display progress stops")
+    parser.add_argument("--s9-handoff-status", action="store_true",
+                        help="Show live NGP and swap checkpoints in the S9 panel")
     present = parser.add_mutually_exclusive_group()
     present.add_argument("--s9-present-once", dest="s9_present_frames", action="store_const", const=1)
     present.add_argument("--s9-present-burst", dest="s9_present_frames", action="store_const", const=24)
@@ -1032,6 +1095,11 @@ if __name__ == "__main__":
     comparison.add_argument("--s9-compare-direct", action="store_true")
     comparison.add_argument("--s9-profile-clock", action="store_true")
     args = parser.parse_args()
+    if args.s9_ui_wait and not args.s9_handoff_status:
+        parser.error("--s9-ui-wait requires --s9-handoff-status")
+    if args.s9_handoff_status and (not args.auto_s9 or not args.s9_readback or not args.gpu_addon_install
+                                   or args.backlight_panel or args.s9_present_frames):
+        parser.error("--s9-handoff-status requires the standard S9 readback and GPU addon panel")
     if args.backlight_panel and (not args.gpu_addon_install or args.brief_desktop_panel):
         parser.error("--backlight-panel requires the full static desktop panel")
     if args.brief_desktop_panel and (not args.gpu_addon_install or args.s9_present_frames or args.defer_usb):

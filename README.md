@@ -2,17 +2,19 @@
 
 面向一加平板 2 Pro（OPD2413，代号 erhai，SM8750 平台）的 iPadOS / XNU 移植项目。本 fork 继续完善全程 USB 供盘、原生触控和板级驱动，欢迎同型号设备的使用者和开发者一起复现问题、提交日志和修复。
 
-## 当前状态（2026-12-02）
+## 当前状态（2026-12-05）
 
 本地 UFS 系统卷已能在 OPD2413 上进入桌面：A830 GPU 参与桌面合成与画面输出，触控、实体按键和原生亮度滑块可用。逐层验收状态和实机证据见 [docs/STATUS.md](docs/STATUS.md)；构建路径、必须由使用者自备的输入和已知失败形态见 [docs/BUILD.md](docs/BUILD.md)。给自动化代理的入口是 [AGENTS.md](AGENTS.md)（先跑 `tools/build doctor`）。
 
 驱动与显示源码已在 `drivers/Adreno830/`、`drivers/NativeMobileDisplay/`，工具在 `tools/`。A830 驱动归档与内核现在都能在 Linux 上从本仓库源码构建；把它们接进 `board.toml` 组件、让 `unixnu build kernel` 走同一套源码，仍是集成工作。
 
-最近一次实机验证的镜像由本仓库内核构建（`46f277ac…`，桌面可达、GPU 参与合成）。此后的镜像只做到"能构建且通过离线结构检查"，**没有上机**——`docs/STATUS.md` 里逐项标注了这一点。
+12 月 5 日实测的本地镜像（`46f277ac…`）可进入 GPU 桌面。12 月 3 日的 Wi-Fi 诊断镜像（`wifi-uiwait`）同样进入设置，并完成 WCN7860 枚举和 MHI 寄存器读回。联网和 BHI 候选仍待实机验证。
+
+已备齐本机输入时，可用 `python tools/build reproduce --parts ./local-parts` 一键组装桌面配置。Wi-Fi 诊断配置、私有输入准备和验证方式见 [一键组装说明](docs/REPRODUCE.md)。当前源码构建仍依赖原始链接配方，已知源码构建镜像停在内核展开阶段。
 
 ## 自己构建
 
-和 [onepluspad-2pro-macos](https://github.com/yzddmr6/onepluspad-2pro-macos) 一样，本项目不发布预编译镜像：内核与驱动可以完整地从源码构建，系统卷内容按许可只能由使用者从自己的 IPSW 生成。
+系统卷由使用者从自己的 IPSW 生成。驱动可以从源码编译，重链内核还需要准备树、原始链接配方及配套对象。
 
 ```bash
 tools/build doctor          # 先看这台机器缺什么，缺项直接点名
@@ -28,12 +30,11 @@ tools/build image --base <镜像> \
 
 手里没有可用的 donor 镜像也能开始：镜像容器的卷结构由仓库自带的空卷骨架提供，`tools/build image` 不带
 `--base` 时只产内核 payload，再由 `tools/build container --skeleton` 连同固件、DTB 和各零件组装成镜像。
-需要自己准备的内容因此在「自己的 IPSW + 两个可搬运零件（GPU addon、信任清单）」这一层，不再要求先有一份
-能启动的镜像。两种路径见 [docs/BUILD.md](docs/BUILD.md#assembling-a-container-from-parts)。
+空卷骨架省去了完整 donor 镜像。还需准备 IPSW 生成的本机输入、GPU addon、信任清单，以及构建所需的引导与内核链接材料。两种组装路径见 [docs/BUILD.md](docs/BUILD.md#assembling-a-container-from-parts)。
 
 2026-12-03 在 Linux 构建机上按这条无镜像路径跑通了整链：`inputs` → `a830` → `display` → `image`（不带
 `--base`）→ `adt`/`toml` → `container --skeleton`，合计约 50 秒，产出 20,803,584 字节镜像，离线判定
-`structural checks passed`（逐零件与实机镜像对照）。**仍未上机。**
+`structural checks passed`（逐零件与实机镜像对照）。12 月 5 日上机测试的同内核镜像停在内核展开阶段。
 
 | 阶段 | 状态 | 说明 |
 | --- | --- | --- |

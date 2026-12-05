@@ -168,7 +168,9 @@ uint32_t erhaiWifiVrmStatus;
 __attribute__((used)) uint32_t erhaiWifiRailVote;
 /* PCIe0/Wi-Fi cold start: 0 not run, 1 the link and endpoint came up, 2 a stage failed (see the stage word), 3 no mapping.
  * The stage word is ErhaiWifi::Stage, so a failure names the step that stopped. */
-__attribute__((used)) uint32_t erhaiWifiColdStatus, erhaiWifiColdStage, erhaiWifiColdId;
+__attribute__((used)) uint32_t erhaiWifiColdStatus, erhaiWifiColdStage, erhaiWifiColdId, erhaiWifiColdBar, erhaiWifiColdCommand, erhaiWifiColdBarOk, erhaiWifiColdBarSize;
+uint32_t erhaiWifiMhiProbe;
+ErhaiPcie::MhiSnapshot erhaiWifiMhiSnapshot;
 #ifndef ADRENO830_HOST_TEST
 uint64_t erhaiWifiVrmReadback;
 uint64_t erhaiWifiBoardStatus;
@@ -2427,6 +2429,47 @@ static bool wifiMapWindows(void)
 static bool wifiNocAcquire(void *, const Sm8750RpmhRequest &) { return true; }
 static bool wifiNocRelease(void *) { return true; }
 
+static constexpr uint32_t mhiMinimumFrames = 16;
+static constexpr uint32_t mhiWaitingForFrames = 6, mhiQueued = 8, mhiCallUnavailable = 9;
+static uint32_t erhaiWifiMhiFrames;
+static thread_call_t erhaiWifiMhiCall;
+static ErhaiPcie::Result erhaiWifiMhiPcie;
+
+static void readErhaiWifiMhiBar(thread_call_param_t, thread_call_param_t)
+{
+    ErhaiWifiMmio::Board board{};
+    board.bus = ErhaiWifiMmio::bindMappedBus(erhaiWifiMapped);
+    board.noc = {nullptr, wifiNocAcquire, wifiNocRelease};
+    const ErhaiWifi::Io io = ErhaiWifiMmio::bind(board, &cmdDbSnapshot, &g830.drv2_io);
+    ErhaiPcie::Result pcie = erhaiWifiMhiPcie;
+    uint32_t probe = uint32_t(ErhaiPcie::BarProbe::Mapping);
+    ErhaiPcie::MhiSnapshot snapshot;
+    auto *memory = IODeviceMemory::withRange(pcie.config[4] & ~15u, ErhaiPcie::MhiProbeMapBytes);
+    auto *mapping = memory ? memory->map(kIOMapAnywhere | kIOMapInhibitCache) : nullptr;
+    if (memory) memory->release();
+    if (mapping && mapping->getVirtualAddress() && mapping->getLength() >= ErhaiPcie::MhiProbeMapBytes) {
+        auto readBar = [](void *ctx, uint32_t offset) {
+            return static_cast<volatile uint32_t *>(ctx)[offset / 4];
+        };
+        probe = uint32_t(ErhaiPcie::probeBar(io.pcie, pcie, readBar,
+            reinterpret_cast<void *>(mapping->getVirtualAddress()), snapshot));
+    }
+    if (mapping) mapping->release();
+    erhaiWifiMhiSnapshot = snapshot;
+    __atomic_store_n(&erhaiWifiMhiProbe, probe, __ATOMIC_RELEASE);
+}
+
+static void scheduleErhaiWifiMhiProbe()
+{
+    // The seq-cst state publication and frame count avoid a lost notification
+    // if BAR configuration and the threshold frame complete concurrently.
+    if (__atomic_load_n(&erhaiWifiMhiFrames, __ATOMIC_SEQ_CST) < mhiMinimumFrames) return;
+    uint32_t expected = mhiWaitingForFrames;
+    if (__atomic_compare_exchange_n(&erhaiWifiMhiProbe, &expected, mhiQueued, false,
+            __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST))
+        thread_call_enter(erhaiWifiMhiCall);
+}
+
 /* One cold start per boot, only when asked for: PERST#, clocks, controller, PHY, WLAN_EN, link training and the endpoint ID. */
 static void runErhaiWifiColdStart(void)
 {
@@ -2440,12 +2483,41 @@ static void runErhaiWifiColdStart(void)
     board.bus = ErhaiWifiMmio::bindMappedBus(erhaiWifiMapped);
     board.noc = {nullptr, wifiNocAcquire, wifiNocRelease};
     ErhaiWifi::Io io = ErhaiWifiMmio::bind(board, &cmdDbSnapshot, &g830.drv2_io);
+    /* The preflight wants the hardware state. This board's rails are turned on by the boot chain, so the APPS DRV's RPMh votes read as
+     * zero for most of them; the SPMI sample taken above is the truth, and it is what the rail vote was planned from. */
+    io.readRail = [](void *, unsigned index, uint32_t *millivolts, bool *enabled) {
+        if (index >= ErhaiWifiPower::SupplyCount) return false;
+        const uint32_t summary = __atomic_load_n(&erhaiWifiSpmiStatus, __ATOMIC_ACQUIRE);
+        if ((summary >> 24) != 2 || !(summary & (1u << index))) return false;
+        const uint32_t packed = __atomic_load_n(&erhaiWifiSpmiRails[index], __ATOMIC_ACQUIRE);
+        if (millivolts) *millivolts = packed & 0xffffu;
+        if (enabled) *enabled = ((packed >> 24) & 1u) != 0;
+        return true;
+    };
     ErhaiWifi::State state{};
     const bool ok = ErhaiWifi::start(io, state);
+    /* The board DTS gives PCIe0 its memory window: 0x40300000..0x63ffffff, right after the 1 MiB config window. The endpoint's
+     * BAR0 is a 64-bit memory BAR with no base (0x4). Assign it with decoding and DMA still disabled. */
+    bool barOk = false;
+    if (ok && state.pcie.stage == ErhaiPcie::Stage::Found) barOk = ErhaiPcie::configureBar(io.pcie, state.pcie, 0x40300000u);
     __atomic_store_n(&erhaiWifiColdStage, uint32_t(state.stage), __ATOMIC_RELEASE);
     __atomic_store_n(&erhaiWifiColdId, state.pcie.endpointId, __ATOMIC_RELEASE);
+    __atomic_store_n(&erhaiWifiColdBar, state.pcie.config[4], __ATOMIC_RELEASE);
+    __atomic_store_n(&erhaiWifiColdCommand, state.pcie.config[1], __ATOMIC_RELEASE);
+    __atomic_store_n(&erhaiWifiColdBarOk, barOk ? 1u : 0u, __ATOMIC_RELEASE);
+    __atomic_store_n(&erhaiWifiColdBarSize, state.pcie.barSize, __ATOMIC_RELEASE);
     __atomic_store_n(&erhaiWifiColdStatus, ok ? 1u : 2u, __ATOMIC_RELEASE);
     if (boot_progress_stage) boot_progress_stage(ok ? "Wi-Fi: link and endpoint up" : "Wi-Fi: cold start stopped");
+    if (!barOk) return;
+    erhaiWifiMhiCall = thread_call_allocate_with_options(readErhaiWifiMhiBar, nullptr,
+        THREAD_CALL_PRIORITY_KERNEL_HIGH, THREAD_CALL_OPTIONS_ONCE);
+    if (!erhaiWifiMhiCall) {
+        __atomic_store_n(&erhaiWifiMhiProbe, mhiCallUnavailable, __ATOMIC_RELEASE);
+        return;
+    }
+    erhaiWifiMhiPcie = state.pcie;
+    __atomic_store_n(&erhaiWifiMhiProbe, mhiWaitingForFrames, __ATOMIC_SEQ_CST);
+    scheduleErhaiWifiMhiProbe();
 }
 
 void readErhaiWifiVrm(void *boardCheck)
@@ -2602,6 +2674,45 @@ extern "C" uint32_t erhai_wifi_cold_status(uint32_t *stage, uint32_t *id)
     if (stage) *stage = __atomic_load_n(&erhaiWifiColdStage, __ATOMIC_ACQUIRE);
     if (id) *id = __atomic_load_n(&erhaiWifiColdId, __ATOMIC_ACQUIRE);
     return __atomic_load_n(&erhaiWifiColdStatus, __ATOMIC_ACQUIRE);
+}
+
+extern "C" uint32_t erhai_wifi_cold_bar(uint32_t *command)
+{
+    if (command) *command = __atomic_load_n(&erhaiWifiColdCommand, __ATOMIC_ACQUIRE) |
+                            (__atomic_load_n(&erhaiWifiColdBarOk, __ATOMIC_ACQUIRE) << 31);
+    return __atomic_load_n(&erhaiWifiColdBar, __ATOMIC_ACQUIRE);
+}
+
+extern "C" uint32_t erhai_wifi_cold_bar_size(void)
+{
+    return __atomic_load_n(&erhaiWifiColdBarSize, __ATOMIC_ACQUIRE);
+}
+
+extern "C" void erhai_wifi_mhi_frame_retired()
+{
+    uint32_t frames = __atomic_load_n(&erhaiWifiMhiFrames, __ATOMIC_RELAXED);
+    while (frames < mhiMinimumFrames) {
+        if (__atomic_compare_exchange_n(&erhaiWifiMhiFrames, &frames, frames + 1, false,
+                __ATOMIC_SEQ_CST, __ATOMIC_RELAXED)) {
+            if (frames + 1 == mhiMinimumFrames) scheduleErhaiWifiMhiProbe();
+            return;
+        }
+    }
+}
+
+extern "C" uint32_t erhai_wifi_mhi_probe(uint32_t *registers)
+{
+    const uint32_t result = __atomic_load_n(&erhaiWifiMhiProbe, __ATOMIC_ACQUIRE);
+    if (result >= uint32_t(ErhaiPcie::BarProbe::Ready) && result <= uint32_t(ErhaiPcie::BarProbe::Cleanup)) {
+        const auto &snapshot = erhaiWifiMhiSnapshot;
+        registers[0] = snapshot.length;
+        registers[1] = snapshot.status;
+        registers[2] = snapshot.version;
+        registers[3] = snapshot.bhiOffset;
+        registers[4] = snapshot.bhieOffset;
+        registers[5] = snapshot.execEnv;
+    }
+    return result;
 }
 
 extern "C" uint32_t erhai_wifi_rail_vote(void)

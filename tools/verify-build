@@ -165,7 +165,18 @@ def reserved_regions(dtb: bytes):
 
 def kernel_blob(payload: bytes) -> bytes:
     if payload.startswith(b"ERHLZMA1"):
-        return lzma.decompress(payload[8:], format=lzma.FORMAT_ALONE)
+        encoded = payload[8:]
+        try:
+            return lzma.decompress(encoded, format=lzma.FORMAT_ALONE)
+        except lzma.LZMAError:
+            # Some host decoders reject the end marker with a finite size in the header.
+            if len(encoded) < 13 or encoded[5:13] == b"\xff" * 8:
+                raise
+            portable = encoded[:5] + b"\xff" * 8 + encoded[13:]
+            decoded = lzma.decompress(portable, format=lzma.FORMAT_ALONE)
+            if len(decoded) != int.from_bytes(encoded[5:13], "little"):
+                raise ValueError("kernel decompressed size differs from the ERHLZMA1 header")
+            return decoded
     return payload
 
 
@@ -188,6 +199,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("image", type=Path)
     parser.add_argument("--against", type=Path, help="image that was accepted on hardware")
+    parser.add_argument("--kernel-sha256", help="require this exact reference kernel payload")
     args = parser.parse_args()
 
     prefix, dtb, mine = parts(args.image.read_bytes())
@@ -196,6 +208,8 @@ def main():
 
     problems = []
     warnings = []
+    if args.kernel_sha256 and hashlib.sha256(mine["kernel.macho"]).hexdigest() != args.kernel_sha256:
+        problems.append("kernel.macho does not match the pinned kernel SHA-256")
     regions = reserved_regions(dtb)
     if regions is not None:
         splash = regions.get("splash_region")
@@ -297,7 +311,10 @@ def main():
             hits = sum(1 for name in symbols if any(needle in name for needle in needles))
             state = "ok" if hits else "MISSING"
             if not hits:
-                problems.append(f"no symbols for {feature}")
+                if args.kernel_sha256:
+                    warnings.append(f"no {feature} symbol markers in the pinned kernel")
+                else:
+                    problems.append(f"no symbols for {feature}")
             print(f"  {feature:<12}{hits:>5}  {state}")
 
     if symbols is not None and reference_symbols is not None:

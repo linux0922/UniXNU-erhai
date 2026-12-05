@@ -1,7 +1,7 @@
 # Status
 
 Target: OnePlus Pad 2 Pro **OPD2413** (`erhai`, SM8750 / Adreno 830), iPadOS **17.7.11 (21H461)**, booted with
-`fastboot boot`. Last reviewed **2026-12-02**.
+`fastboot boot`. Last reviewed **2026-12-05**.
 
 "Verified" means a line or picture observed on the device — not a build succeeding. Anything without that is listed as
 pending even when the code is written. Section order is current state first, history after.
@@ -19,7 +19,7 @@ pending even when the code is written. Section order is current state first, his
 | Backlight | ✅ | boots **lit** on the current baseline and the slider changes real brightness (2026-12-01); the 400 floor was removed; lock-screen off and wake recovery still untested |
 | GPU acceptance | 🟡 | no sustained frame-rate, interaction-time copy or fence-timeout numbers yet; intermittent stuck-at-logo is still unexplained (`retired=4~5`, `HID=0`, `timeout≈submit`) |
 | CPU topology / DVFS | ❌ | 8 cores run, but asymmetric (2+6) scheduling, frequency scaling and thermal behaviour are not implemented or measured |
-| Wi-Fi | ❌ | nine rails sample over SPMI (`SPMI=1ff/1f9`), `smpd4`/`smpf5` are still disabled, PCIe0 reports `PD=0`. SN4 readback works — `SN4=2/0/20004001 TCS=0/9/1/10101` (error 0, TCS Done) — after fixing the RPMh poll that waited for an IRQ flag past command completion. The rail-vote candidate (`erhai-wifi-rails=1`) is built but not booted |
+| Wi-Fi | 🟡 | WCN7860 enumerates and BAR0 reads back on `wifi-uiwait`. MHI READY remains clear and Wi-Fi connectivity is pending. |
 | Audio, battery gauge, Bluetooth, USB host | ❌ | no device evidence in this repository yet |
 
 ## Which image these rows describe
@@ -28,7 +28,14 @@ The table was measured on `Mu-erhai-local-ufs-smp8-a830-ngp-dmac-sysmem-bgrx.img
 (`193e085f2ece70c7c0183a4350368ba4837f8870d6225fe796f268c2523e0617`, kernel `c69ea053…`, addon
 `57c3b3a6c485a10747a22cfcc810c002ecf47ec5e4458794211b466fa2365cb5`).
 
-The **current bootable baseline** is `Mu-erhai-local-ufs-smp8-a830-ngp-wifi-spmi-blguard.img`
+On 2026-12-03, `wifi-uiwait` reached Settings → General with the backlight visible. The same boot
+showed `CS=1/9/110e17cb B=40400004/100000/1/200000` and
+`MHI MMIO=1 LEN=00000100 STATUS=00000000`. The `wifi-bhi` candidate adds read-only
+`VER/BHI/BHIE/EE` after 16 retired frames with bus mastering disabled. Host tests and image readback
+passed for the local candidate. OPD2413 was unavailable over ADB and Fastboot on December 5, so the
+candidate has yet to boot. See the [reproduction profiles](REPRODUCE.md) for full reference hashes.
+
+The earlier backlight baseline is `Mu-erhai-local-ufs-smp8-a830-ngp-wifi-spmi-blguard.img`
 (`f2bbaa730410e3e8d75cec5558658de7e7d58ab9bb4157204b0eac42a7afe0cf`): it adds the Wi-Fi/SPMI work and boots **lit**
 without help. Two findings from getting there:
 
@@ -289,8 +296,8 @@ A kernel built against the from-source display archive links, packages and passe
 
 ## Open problems
 
-- **Not booted since `46f277ac…`.** Every image after that is "builds and passes structural checks", nothing more.
-  `tools/verify-build` says so in its own output.
+- **Source-build boot regression.** The December 5 source builds reached the verified-kernel expansion screen
+  with zero presented frames. The updated BHI sources and the newly reassembled profiles still need hardware tests.
 - **The display archive's bindings are not re-derived.** The archive builds here, but `original-bindings.o` comes from
   the ABI audit stored in the prepared tree; the audit itself needs the original 21H461 kernelcache. Mixing a new
   kernel with an older `libErhaiPresentDisplay.late.a` produces images that boot but show nothing new, or boot dark.
@@ -299,8 +306,8 @@ A kernel built against the from-source display archive links, packages and passe
   identical. Compare with `tools/compare-kernel`, not with `sha256sum`.
 - **One successful boot was never photographed.** `CPY n=1` / `NGP x/x/0` for kernel `25605f7d…` are not on record;
   that boot was confirmed by using the device.
-- **Wi-Fi has no working power path.** Nine rails readable, two enable bits zero, no PMIC/NoC writes, link training
-  never started.
+- **Wi-Fi connectivity is pending.** The latest hardware trace has PCIe enumeration and BAR0 readback.
+  BHI/BHIE and execution environment readings are pending on-device.
 - **The UEFI prefix is rebuilt, not reproduced.** It builds here (`tools/build uefi`, ~90 s once the toolchain is
   ready), but 17% of its bytes differ from the volume in the shipped image: PE timestamps, module ordering, and the
   DTB this repository generates. A container assembled with `--fd` is a different firmware, unproven on hardware.
