@@ -35,7 +35,11 @@ def unpack(image: bytes):
 
 
 def pack(prefix: bytes, fat: bytes, dtb: bytes, header_bytes: bytes) -> bytes:
-    kernel = gzip.compress(prefix + fat, 6, mtime=0) + dtb
+    # Level 9, not 6. Measured on the device: an image with kernel_size 20,792,374 is refused by ABL
+    # with "Failed to load/authenticate boot image: Bad Buffer Size", while the image that reaches the
+    # desktop sits at 20,792,108 - a 266-byte margin, same total length, same fastboot. Level 9 saves
+    # about 900 bytes on this payload.
+    kernel = gzip.compress(prefix + fat, 9, mtime=0) + dtb
     header = bytearray(header_bytes[:PAGE])
     struct.pack_into("<I", header, 8, len(kernel))
     image = bytes(header) + kernel
