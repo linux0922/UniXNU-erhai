@@ -133,16 +133,48 @@ from the prepared XNU tree. It also rebuilds `bsd_init.o` from the prepared sour
 When the reference objects are absent, the linker builds `NativeAdrenoSha256.o` from
 `drivers/Adreno830` and `libErhaiExt4.a` from the revision in `baseline/PIN-LWEXT4`.
 `tools/build inputs` fetches lwext4. Set `ERHAI_LWEXT4_SOURCE` to use an existing checkout of that revision.
-The fallback still needs the matching `storage-build/`. When the old `source-kernel.macho` is
-absent, A830 symbol isolation uses the USB companion archive and the standalone SHA-256 symbol.
+When the old `source-kernel.macho` is absent, A830 symbol isolation uses the USB companion archive
+and the standalone SHA-256 symbol. A separately assembled archive can be passed as
+`--usb-companion /path/to/libErhaiUsbArmCpu.a` to `tools/build image` or `tools/build all`.
+The build reads the matching `NativeHidInput.cpp` alongside that archive for the buttons stage.
+Without this option the older `storage-build/` layout is used.
 Set `ERHAI_XNU_LD`
 if the Mach-O linker is installed outside the default Linux toolchain path.
 The separate `--base` argument supplies the boot image used for packaging.
 
-Set `ERHAI_PRELINK_KERNELCACHE` to the decompressed original 21H461 kernelcache obtained from your
+Pass `--prelink-kernelcache` to `tools/build image` or `tools/build all`, or set
+`ERHAI_PRELINK_KERNELCACHE` to the decompressed original 21H461 kernelcache obtained from your
 own iPadOS input. The prelink stage checks its SHA-256 against `board.toml` and uses the prepared
 tree's prelink tool and the board's root list. This replaces the private `amfi/prelink-command.json`
 recipe. The previously recorded recipe remains available when the variable is unset.
+
+### Assemble the desktop USB and touch companion
+
+Run the object build described in [the USB source build guide](usb-source-build.md#编译和链接-usb-触控内核组件)
+with `--local-ufs`. This selects the read-only local root and the early touch used by the desktop,
+and generates six archive members from source, the verified owner manifests and the storage ABI audit. Then run:
+
+```bash
+python3 scripts/assemble-usb-companion.py --tree "$XNU_TREE" \
+    --usb-objects "$BUILD/usb-objects" --audited "$AUDITED_USB_OBJECTS" \
+    --output "$BUILD/usb-companion"
+```
+
+The prepared tree supplies `hid-original-bindings.o` and `NativeRamBlock.o`. Supply the following
+seven objects and the matching HID source in `$AUDITED_USB_OBJECTS` from the 21H461 companion build:
+
+| Build area | Remaining inputs |
+| --- | --- |
+| USB controller | `PaganiUsb.late.o`, `usb-bindings.o` |
+| CPU and platform | `Sm8750Rpmh.o`, `ArmCpu.o`, `BootWatchdogPolicy.o` |
+| HID | `NativeHidInput.late.o`, `NativeHidInput.cpp` |
+| Verified root | `xnu_crypto.o` |
+
+The storage bindings are emitted only for the imported `IOBlockStorageDevice` symbols in the
+rebuilt mux and prepared RAM block object, using addresses in the pinned 21H461 ABI audit.
+
+Use `--usb-companion "$BUILD/usb-companion/libErhaiUsbArmCpu.a"` for the desktop source link.
+The archive assembler checks the root profile and writes the members in the tested link order.
 
 To build with standard sandbox checks, use `tools/build all --standard-permissions ...`. When running
 the stages manually, pass `--standard-permissions` to both `tools/build display` and

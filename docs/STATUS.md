@@ -182,6 +182,20 @@ verified original kernelcache. The private prelink command JSON was absent. The 
 and the compressed payload (`ce9a0933e358845ebb060f6c173488d32e407d1290ab2b29c6de297959871ef6`)
 were byte-identical to the outputs produced with the saved command.
 
+The standalone USB companion assembles all 15 members without reading the old archive.
+Six members come from the local-UFS object build and two from the prepared XNU tree.
+The other seven objects and the matching HID source still need to be supplied individually.
+All 15 members retained their global symbol interfaces against the legacy archive.
+The normal `tools/build image --standard-permissions --usb-companion … --prelink-kernelcache …`
+path linked and prelinked with the maintainer's legacy reference and recovery directories absent.
+
+The resulting source desktop candidate retained the working image's loader configuration, firmware,
+DTB, ADT, trust cache, Data seed and GPU addon. The image passed offline inspection.
+Image SHA-256 `4a38a9b96cc9d53c575e4f71c809882ae812defe1eb42423f57707ace5b9753c`.
+Kernel SHA-256 `74070e9cb126cce22dfda4dfad7bec7b39dc206215c2459df16a215f4828b1a9`.
+Build sources digest `fc5bb79a659453cac62f592c9830200f2358b9c6994cdfc81ee3c7f873e67bf3`.
+The desktop candidate is pending device testing.
+
 So the honest statement of the boundary: the desktop profile relinks a kernel around objects kept next to a
 base image. Everything else — both archives, the ADT, the loader config, the DTB, the firmware, the container —
 builds from this repository. A clean environment reaches the link and stops there with a message that names the

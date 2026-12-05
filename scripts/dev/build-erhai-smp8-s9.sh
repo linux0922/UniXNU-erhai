@@ -3,7 +3,12 @@ set -euo pipefail
 scripts=$(dirname "$(realpath "$0")")
 recovery=${ERHAI_RECOVERY:-$HOME/erhai-ram-recovery-v2}
 base=${ERHAI_BASE:-$recovery/recovery-local-ufs-touch-nt36536-hid-early-auto}
-baseline_archive="$base/storage-build/build/pagani-usb/libErhaiUsbArmCpu.a"
+baseline_archive=${ERHAI_USB_COMPANION:-"$base/storage-build/build/pagani-usb/libErhaiUsbArmCpu.a"}
+if [[ -n ${ERHAI_USB_COMPANION:-} ]]; then
+    usb_link_inputs=(--usb-companion "$baseline_archive")
+else
+    usb_link_inputs=(--mux "$base/storage-build/build/pagani-usb/ErhaiMuxBlock.o")
+fi
 gpu=${ERHAI_A830_HOME:-$HOME/erhai-a830-s0}
 tree=${ERHAI_TREE:-$HOME/unixnu-pinned/out/erhai/tree}
 work_root=${ERHAI_WORK:-$PWD/work}
@@ -143,7 +148,7 @@ if [[ " ${link_options[*]} " != *" --standard-gpu-permissions "* ]]; then
 fi
 python3 "$scripts/link-erhai-local-gpu.py" \
     --tree "$tree" --baseline "$base" \
-    --mux "$base/storage-build/build/pagani-usb/ErhaiMuxBlock.o" \
+    "${usb_link_inputs[@]}" \
     --smp-armcpu "$tree/drivers/ArmCpu/ArmCpu.cpp" \
     --display-archive "$display_archive" \
     --gpu-archive "$gpu_archive" \
