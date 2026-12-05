@@ -45,7 +45,9 @@ The resulting kernel payload SHA-256 is
 The standard-permission image, SHA-256
 `91282a90c85469d5eef65152989beab9ef66822c85d968d5dfdc4e4fdb93b4a8`,
 passed structural checks against the local BHI candidate. Only the kernel payload changed.
-Device testing and a clean source build that reaches the desktop remain open.
+On 2026-12-05 OPD2413 Fastboot reported `OKAY` for sending and temporarily booting that
+standard-permission image. The screen result and BHI register values are pending.
+A clean source build that reaches the desktop remains open.
 
 The Windows `desktop` reassembly was temporarily booted on OPD2413 on 2026-12-05
 (`90789c3bb8e5934a1708a45e76af983b3499113c0b6ff7ef9673743094a80f67`).
@@ -133,8 +135,9 @@ from source is a project of its own, and the result would need a device to valid
 
 The local-root BSD init transformation now starts from the prepared XNU source and compile record.
 The original `bsd_init.c` and `bsd_init.o` files are no longer read. The updated linker passed link
-and prelink with standard permissions. Its comparison with the previous candidate found the same
-52,254 symbols, with differences limited to prelink information and linker metadata.
+and prelink with standard permissions. Before prelink the previous and updated kernels have identical
+code, data and 52,254 symbols, with only linker metadata differing. After prelink the prelink information
+also differs.
 
 So the honest statement of the boundary: the desktop profile relinks a kernel around objects kept next to a
 base image. Everything else — both archives, the ADT, the loader config, the DTB, the firmware, the container —
