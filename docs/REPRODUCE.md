@@ -1,10 +1,31 @@
 # 一键组装本地 UFS 镜像
 
-适用设备为 OnePlus Pad 2 Pro（OPD2413），系统为 iPadOS 17.7.11（21H461）。在 Windows、Linux 或 WSL 的仓库根目录，用 Python 3.10 或更新版本执行：
+适用设备为 OnePlus Pad 2 Pro（OPD2413），系统为 iPadOS 17.7.11（21H461）。目标平板需要解锁引导加载器，并且已经准备与本机输入对应的 UFS 系统卷。组装命令在电脑上生成镜像，临时启动使用 [INSTALL.md](INSTALL.md) 的 Fastboot 步骤。
 
-```bash
-python tools/build reproduce --profile desktop --parts ./local-parts --out ./out/erhai-desktop.img
+## 新用户准备自己的桌面镜像
+
+使用 Windows、Linux 或 WSL 和 Python 3.11 或更新版本。克隆仓库后，把下列五个输入放进 `local-parts/`：
+
+| 文件 | 来源 |
+| --- | --- |
+| `kernel.macho` | 已实测桌面配置的内核载荷，SHA-256 以 [配置清单](../baseline/reproduction.json) 为准 |
+| `uefi-prefix.bin` | 对应桌面配置的完整引导前缀，含 boot shim |
+| `kernel.macho.gpuaddon` | 与该内核匹配的已锁定 GPU addon |
+| `kernel.macho.trustcache` | 与本机系统和上述 addon 匹配的信任数据 |
+| `data.dbrdisk` | 为本机系统准备的 Data seed |
+
+用目标平板的 chip ID、本机 UFS 系统卷的 APFS UUID 和 Linux setup 镜像执行。以下为 PowerShell 示例，尖括号中的内容换成你自己的值。chip ID 可在已授权的 Android ADB 中用 `adb shell getprop ro.boot.chipecid` 读取。
+
+```powershell
+$env:UNIXNU_UNIQUE_CHIP_ID = '<目标平板的 chip ID>'
+python tools/build reproduce --profile desktop --parts ./local-parts --root-uuid "<本机 APFS UUID>" --setup-boot ./ubuntu-pad2pro-v0.6.0-setup-boot.img --out ./out/erhai-desktop.img
 ```
+
+这条命令生成目标设备的 ADT、从 setup 镜像提取带 splash 保留区的 DTB、使用仓库锁定的桌面启动配置并校验成品。若 `local-parts/` 已有匹配的 `erhai-splash.dtb`，可以省去 `--setup-boot`。setup 镜像要求的 SHA-256 为 `78bd6c5596e8d2a6740d6593830457233c35355ffc14965760ffea5dc6056a45`。
+
+**全新克隆仍无法自行产出上述五项输入。** 尤其是已实测内核载荷和匹配的 addon 尚未由公开源码构建链复现到同等实机结果。如果没有这些部件，当前入口会报告缺项。第三方目标设备的实测仍待完成。
+
+## 从本机已有参考镜像组装
 
 | 配置 | 原始参考镜像 | 实机记录 |
 | --- | --- | --- |
@@ -14,15 +35,13 @@ python tools/build reproduce --profile desktop --parts ./local-parts --out ./out
 
 原始镜像及其通用组件的完整 SHA-256 见 [配置清单](../baseline/reproduction.json)。
 
-## 准备本机输入
-
 如果已有本机原始参考镜像，可以直接校验整图、解包并重新组装。
 
 ```bash
 python tools/build reproduce --profile desktop --base ./erhai-repro-gpu.img --out ./out/erhai-desktop.img
 ```
 
-如需逐项准备输入，可以先将八个部件导出到新目录，再用 `--parts` 组装。此时可传 `--against` 指定自己的参考图，用于核对拆包结果。
+如需逐项准备输入，可以先将本机镜像的八个部件导出到新目录，再用 `--parts` 组装。此时可传 `--against` 指定同一设备的参考图，用于核对拆包结果。
 
 ```bash
 python tools/inspect-image ./my-reference.img --extract ./local-parts
@@ -40,4 +59,4 @@ python tools/inspect-image ./my-reference.img --extract ./local-parts
 
 `desktop` 已用 Windows 一键重组后在 OPD2413 上临时启动。维护者实测可进入桌面、滑动和调节亮度。对应重组镜像 SHA-256 为 `90789c3bb8e5934a1708a45e76af983b3499113c0b6ff7ef9673743094a80f67`。本轮未记录 GPU 交帧计数。
 
-仓库提供组装工具、驱动源码和哈希清单。内核载荷、系统卷和本机输入由使用者准备。从全新克隆开始的源码编译使用 [BUILD.md](BUILD.md) 中的 `tools/build all`，目前仍依赖原始链接配方及配套构建对象，已知源码构建镜像曾停在内核展开阶段。
+仓库提供组装工具、驱动源码和哈希清单。从全新克隆开始的源码编译使用 [BUILD.md](BUILD.md) 中的 `tools/build all`，仍需本机系统输入及配套构建对象。已有源码构建镜像在 PID 1 启动后停在首帧之前，见 [实测状态](STATUS.md)。

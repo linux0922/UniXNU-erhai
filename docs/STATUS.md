@@ -70,6 +70,11 @@ Fastboot reported `OKAY` for sending and booting. The maintainer confirmed the d
 swipe gestures and brightness adjustment. GPU handoff counters and colour were not recorded on this run.
 The compressed kernel matched the desktop reference (`25605f7d…`).
 
+The new-user desktop assembly was verified from a clean checkout snapshot using a parts directory
+without ADT, DTB or loader configuration. The command generated those three inputs and verified the
+pinned kernel, addon, firmware prefix, loader configuration and splash DTB. The fixture used a synthetic
+device ID and root UUID for the offline test. A separate-device boot has yet to be tested.
+
 The earlier backlight baseline is `Mu-erhai-local-ufs-smp8-a830-ngp-wifi-spmi-blguard.img`
 (`f2bbaa730410e3e8d75cec5558658de7e7d58ab9bb4157204b0eac42a7afe0cf`): it adds the Wi-Fi/SPMI work and boots **lit**
 without help. Two findings from getting there:
@@ -153,6 +158,11 @@ The original `bsd_init.c` and `bsd_init.o` files are no longer read. The updated
 and prelink with standard permissions. Before prelink the previous and updated kernels have identical
 code, data and 52,254 symbols, with only linker metadata differing. After prelink the prelink information
 also differs.
+
+The prepared-tree linker was tested with a companion input directory that omitted both saved
+`link-command.json` and `link.filelist`. It completed link and prelink using the XNU build records.
+Before prelink, the rebuilt kernel matched the legacy recipe's code, data and 52,254 symbols.
+The companion storage/USB build and prelink inputs still came from the maintainer's build.
 
 So the honest statement of the boundary: the desktop profile relinks a kernel around objects kept next to a
 base image. Everything else — both archives, the ADT, the loader config, the DTB, the firmware, the container —

@@ -10,11 +10,11 @@
 
 12 月 5 日实测的本地镜像（`46f277ac…`）可进入 GPU 桌面。12 月 3 日的 Wi-Fi 诊断镜像（`wifi-uiwait`）同样进入设置，并完成 WCN7860 枚举和 MHI 寄存器读回。联网和 BHI 候选仍待实机验证。
 
-已有本机参考镜像时，可用 `python tools/build reproduce --base ./erhai-repro-gpu.img` 一键组装桌面配置，也可以传 `--parts ./local-parts` 使用本机部件。Wi-Fi 诊断配置和验证方式见 [一键组装说明](docs/REPRODUCE.md)。当前源码构建仍依赖原始链接配方，已知源码构建镜像停在内核展开阶段。
+新用户可按 [桌面一键组装说明](docs/REPRODUCE.md) 提供五个本机部件，由命令生成目标设备的 ADT 和板级 DTB 并组装镜像。有本机参考镜像时，可直接用 `python tools/build reproduce --base ./erhai-repro-gpu.img`。当前从全新克隆仍无法独立构建出已实测的桌面镜像。
 
 ## 自己构建
 
-系统卷由使用者从自己的 IPSW 生成。驱动可以从源码编译，重链内核还需要准备树、原始链接配方及配套对象。
+系统卷由使用者从自己的 IPSW 生成。驱动可以从源码编译，重链内核需要准备树及配套对象。准备树提供的链接参数和对象清单可以替代原始链接配方。
 
 ```bash
 tools/build doctor          # 先看这台机器缺什么，缺项直接点名

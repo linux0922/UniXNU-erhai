@@ -5,7 +5,7 @@ Target: OnePlus Pad 2 Pro **OPD2413** (`erhai`, SM8750 + Adreno 830), iPadOS **1
 
 For a local baseline with pinned kernel, firmware, DTB, addon and loader configuration,
 see [one-command image assembly](REPRODUCE.md). The source build below uses a prepared tree
-and the original link recipe.
+and companion objects.
 
 ## Checking a build without hardware
 
@@ -127,12 +127,13 @@ was not linked for; `--prefix` takes a whole payload when you already have one.
 
 ## Quick start
 
-Set `ERHAI_BASE` to the directory containing the original local-UFS link recipe, its referenced
-file list and the matching objects if that directory lives outside the default path listed below.
-This setting supplies linker inputs. The `--base` argument supplies the boot image used for packaging.
-The linker rebuilds `bsd_init.o` from the prepared XNU source and its compile record. The old pathname
-remains in the reference file list as the slot to replace. The original BSD init source copy and
-object from `ERHAI_BASE` are no longer required.
+Set `ERHAI_BASE` to the directory with the local-UFS companion build if it lives outside the default
+path listed below. Without a saved `link-command.json`, the linker derives the command and file list
+from the prepared XNU tree. It also rebuilds `bsd_init.o` from the prepared source and compile record.
+The fallback still needs the matching `storage-build/`, `NativeAdrenoSha256.o` and `libErhaiExt4.a`.
+The A830 build also reads a reference `source-kernel.macho` from that directory. Set `ERHAI_XNU_LD`
+if the Mach-O linker is installed outside the default Linux toolchain path.
+The separate `--base` argument supplies the boot image used for packaging.
 
 To build with standard sandbox checks, use `tools/build all --standard-permissions ...`. When running
 the stages manually, pass `--standard-permissions` to both `tools/build display` and

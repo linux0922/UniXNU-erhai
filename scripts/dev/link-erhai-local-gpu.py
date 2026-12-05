@@ -261,6 +261,46 @@ def local_root_bsd_init(source):
     return source.replace(usb_root, local_root)
 
 
+def prepared_link_command(args, objects, archive_name):
+    """Recreate the local-UFS link from the prepared XNU build records."""
+    name = "mach.development.bcm2837"
+    link_dir = objects / f"{name}.link"
+    arguments = shlex.split((link_dir / f"{name}.linkarguments").read_text())
+    archives = shlex.split((link_dir / f"{name}.linkarchives").read_text())
+    record = objects / "bsd/DEVELOPMENT/bsd_init.o.json"
+    compiler = json.loads(record.read_text().strip().rstrip(","))["arguments"][0]
+    linker = Path(os.environ.get("ERHAI_XNU_LD",
+                                "/opt/unixnu-linux/CommandLineTools/usr/bin/ld"))
+    if not linker.is_file():
+        raise ValueError(f"Mach-O linker missing: {linker}; set ERHAI_XNU_LD to its path")
+
+    force_load = "-Wl,-force_load,"
+    prepared_archives = []
+    usb_count = 0
+    for value in archives:
+        if value.endswith("/" + archive_name):
+            usb_count += 1
+            path = args.baseline / "storage-build/build/pagani-usb" / archive_name
+            prepared_archives.append(force_load + str(path))
+        elif value.startswith(force_load):
+            prepared_archives.append(force_load + str(args.tree / value[len(force_load):]))
+        elif value.startswith("-L"):
+            prepared_archives.append("-L" + str(args.tree / value[2:]))
+        elif value.endswith(".a"):
+            prepared_archives.append(str(args.tree / value))
+        else:
+            prepared_archives.append(value)
+    if usb_count != 1:
+        raise ValueError("Expected one Erhai USB archive in the prepared XNU recipe")
+
+    return [compiler, "--target=arm64-apple-ios17.0", f"--ld-path={linker}", *arguments,
+            "-Wl,-alias_list,all-alias.exp", "-filelist", str(objects / "link.filelist"),
+            "version.o", "lastkerneldataconst.o", str(args.baseline / "NativeUfs.o"),
+            str(args.baseline / "NativeAdrenoSha256.o"), "lastkernelconstructor.o",
+            "-o", str(args.baseline / "source-kernel.macho"),
+            *prepared_archives, str(args.baseline / "libErhaiExt4.a")]
+
+
 def link(args, stage):
     baseline = Path(os.environ.get("ERHAI_BASELINE") or (Path(__file__).parent / "erhai-public-baseline"))
     scripts = baseline / "scripts"
@@ -268,16 +308,11 @@ def link(args, stage):
     objects = args.tree / common["XNU_OBJECTS"]
     archive_name = common["ARCHIVE"]
     recipe = args.baseline / "link-command.json"
-    if not recipe.is_file():
-        # This profile relinks a kernel from a recorded recipe plus a few objects that live beside the
-        # base image. Saying so is more useful than a FileNotFoundError three frames down.
-        raise SystemExit(
-            f"{recipe} is missing.\n"
-            "The desktop profile relinks the kernel with a recorded link recipe and objects kept in the base\n"
-            "image directory: link-command.json, link.filelist, NativeUfs.o and the USB/touch\n"
-            "objects built for that image. Point --baseline at such a directory when calling this linker,\n"
-            "or set ERHAI_BASE to that directory when using tools/build image or all.")
-    command = json.loads(recipe.read_text())
+    if recipe.is_file():
+        command = json.loads(recipe.read_text())
+    else:
+        command = prepared_link_command(args, objects, archive_name)
+        print("Using the link arguments and object list from the prepared XNU tree")
     original_list = Path(command[command.index("-filelist") + 1])
     filelist = original_list.read_text().splitlines()
     if args.standard_gpu_permissions:
@@ -327,9 +362,10 @@ def link(args, stage):
                           filelist, addon_xnu, lambda _original: bindfs_source)
     bsd = args.baseline / "bsd_init.o"
     record = objects / "bsd/DEVELOPMENT/bsd_init.o"
-    if filelist.count(str(bsd)) != 1:
+    matching_bsd = [index for index, entry in enumerate(filelist) if entry in {str(bsd), str(record)}]
+    if len(matching_bsd) != 1:
         raise ValueError("Expected one BSD init entry in the reference link recipe")
-    filelist[filelist.index(str(bsd))] = str(record)
+    filelist[matching_bsd[0]] = str(record)
     if args.wait_for_smp or args.boot_handoff:
         def wait_before_local_root(source):
             source = local_root_bsd_init(source)

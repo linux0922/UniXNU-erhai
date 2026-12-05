@@ -18,6 +18,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import uuid
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
@@ -251,7 +252,7 @@ def stage_a830(args):
     return run(command)
 
 
-def stage_adt(args):
+def stage_adt(args, output=None):
     """Generate the guest ADT from board.toml, the way the hardware-tested image was made.
 
     The values are the ones the image that reached the Home Screen carries: eight MPIDRs, a 3 GiB
@@ -272,14 +273,19 @@ def stage_adt(args):
         print("adt needs --root-uuid: the APFS volume UUID your IPSW produced, written into "
               "chosen/root-matching so XNU finds the volume", file=sys.stderr)
         return 2
-    out = Path(args.adt_out)
+    try:
+        root_uuid = str(uuid.UUID(args.root_uuid)).upper()
+    except ValueError:
+        print("adt needs a valid APFS volume UUID", file=sys.stderr)
+        return 2
+    out = Path(output or args.adt_out)
     command = [PY, "scripts/make-erhai-adt.py", "--output", str(out),
                "--dram-size", payload["dram_size"],
                "--owned-memory-size", adt["owned_memory_size"],
                "--cpu-regs", adt["cpu_regs"],
                "--chip-id", adt["chip_id"],
                "--unique-chip-id", str(chip),
-               "--root-match-volume-uuid", args.root_uuid,
+               "--root-match-volume-uuid", root_uuid,
                # The local-UFS image does not publish ephemeral-storage; the USB lane does.
                "--omit-ephemeral-storage-property"]
     for flag, key in (("--ipad-identity", "ipad_identity"),
@@ -288,7 +294,8 @@ def stage_adt(args):
         if adt.get(key):
             command.append(flag)
     out.parent.mkdir(parents=True, exist_ok=True)
-    return run(command)
+    print(f"Generating the per-device ADT at {out}", flush=True)
+    return subprocess.run(command, cwd=REPO).returncode
 
 
 def stage_toml(args):
@@ -439,6 +446,9 @@ def stage_reproduce(args):
     profile = profiles[args.profile]
     if not args.base:
         return assemble_profile(args, Path(args.parts).resolve(), profile["sha256"])
+    if args.root_uuid or args.unique_chip_id or args.setup_boot:
+        print("use --parts to assemble an image for another device", file=sys.stderr)
+        return 2
 
     base = Path(args.base).resolve()
     if not base.is_file() or Path(args.out).resolve() == base:
@@ -460,9 +470,23 @@ def stage_reproduce(args):
 
 def assemble_profile(args, parts_dir, pinned):
     output = Path(args.out).resolve()
-    part_flags = []
+    paths = {}
+    generate_adt = bool(args.root_uuid or args.unique_chip_id)
+    if generate_adt and not (args.root_uuid and (args.unique_chip_id or
+                                               os.environ.get("UNIXNU_UNIQUE_CHIP_ID"))):
+        print("supply --root-uuid and the target chip ID to generate its ADT", file=sys.stderr)
+        return 2
     for flag, name in REPRO_PARTS.items():
         path = parts_dir / name
+        if output == path.resolve():
+            print(f"output would overwrite {path}", file=sys.stderr)
+            return 2
+        if flag == "adt" and generate_adt:
+            continue
+        if flag == "dtb" and args.setup_boot and not path.exists():
+            continue
+        if flag == "toml" and args.profile == "desktop" and not path.exists():
+            path = REPO / "baseline/desktop/unixnu.toml"
         if not path.is_file() or not path.stat().st_size:
             print(f"missing or empty {flag}: {path}", file=sys.stderr)
             return 2
@@ -474,11 +498,27 @@ def assemble_profile(args, parts_dir, pinned):
             if digest != pinned[name]:
                 print(f"{name} SHA-256 mismatch: expected {pinned[name]}, got {digest}", file=sys.stderr)
                 return 2
-        part_flags += [f"--{flag}", str(path)]
+        paths[flag] = path
 
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".erhai-reproduce-", dir=output.parent) as staging:
-        candidate = Path(staging) / output.name
+        folder = Path(staging)
+        if generate_adt:
+            paths["adt"] = folder / REPRO_PARTS["adt"]
+            code = stage_adt(args, paths["adt"])
+            if code:
+                return code
+        if "dtb" not in paths:
+            paths["dtb"] = folder / REPRO_PARTS["dtb"]
+            code = run([PY, "scripts/prepare-erhai-dtb.py", "--splash", "--setup-boot",
+                        str(Path(args.setup_boot).resolve()), "--output", str(paths["dtb"])])
+            if code:
+                return code
+            if hashlib.sha256(paths["dtb"].read_bytes()).hexdigest() != pinned[REPRO_PARTS["dtb"]]:
+                print("generated DTB differs from the selected desktop profile", file=sys.stderr)
+                return 2
+        candidate = folder / output.name
+        part_flags = [value for flag, path in paths.items() for value in (f"--{flag}", str(path))]
         code = run([PY, "scripts/dev/assemble-container.py",
                     "--skeleton", "baseline/container/fat16-140m.bin.gz",
                     "--out", str(candidate), *part_flags])
