@@ -204,11 +204,10 @@ kernel_args = [
   "armcpu-spi-ipi=1",
   "-no_slto_panic",
   "-enable_kprintf_spam",
-  # Wi-Fi probing only. The rails are read and the SN4 channel is exercised; the power path
-  # is not implemented, so these print measurements rather than bring the link up.
-  "erhai-wifi-probe=1",
-  "erhai-wifi-vrm-read=1",
-  "erhai-wifi-board-check=1",
+  # The three erhai-wifi-* probes are deliberately absent. They are the only difference between this
+  # argument list and the one in erhai-repro-gpu.img (46f277ac), which reaches the desktop: adding them
+  # makes the same kernel stop at "RAM RECOVERY 2 - expanding verified kernel" with PRESENT frames=0.
+  # Read the rails with the probe built into the driver, not by switching it on for every boot.
 ]
 
 [payload.adt]

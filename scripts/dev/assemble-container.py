@@ -53,6 +53,12 @@ def android_header() -> bytes:
     header = bytearray(4096)
     header[0:8] = b"ANDROID!"
     struct.pack_into("<I", header, 20, 1584)
+    # Two fields the loader reads and a zero-filled header does not carry. Both were found by diffing
+    # this header against the one inside the image that reaches the desktop; without them ABL answers
+    # "Failed to load/authenticate boot image: Bad Buffer Size" and never gets as far as the kernel,
+    # whatever the payload or its compressed size.
+    struct.pack_into("<I", header, 40, 4)        # header revision
+    struct.pack_into("<I", header, 1580, 4096)   # page size
     return bytes(header)
 
 
