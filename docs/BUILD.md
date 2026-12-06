@@ -284,7 +284,7 @@ There are two lanes. Pick by what you have, not by what is convenient.
 ## Desktop candidate from local inputs
 
 Run from the repository root in Linux or WSL with Python 3.12+. Use a native Linux filesystem for
-the XNU and EDK2 build directories. Use a compiled 21H461 XNU tree with compiler records and the desktop configuration. Set up the UniXNU Linux toolchain using
+the XNU and EDK2 build directories. Set up the UniXNU Linux toolchain using
 `scripts/linux/setup-toolchain.py` in the UniXNU checkout at `c1ecc5b74c9dc4ced13bcfbd81a2c3998025a5e5`.
 Set `UNIXNU_TOOLCHAIN` if installed outside `/opt/unixnu-linux`, and put its `llvm/bin` on `PATH`.
 For UEFI use the pinned checkouts from the [UEFI input table](#build-the-uefi-prefix), initialise
@@ -301,9 +301,10 @@ run and unpack the inner `erhai-s9-userspace.tgz` so `$GPU_ARTIFACT` contains
 4 KiB CodeDirectory hashes. It appends the two plugin identities to the original trust bundle.
 
 ```bash
-tools/build all --standard-permissions \
+python3 tools/build all --standard-permissions \
     --ipsw official --ipsw-out "$BUILD/ipsw" \
-    --tree "$XNU_TREE" --prepare-abi --skip tree \
+    --build-xnu --xnu-out "$BUILD/xnu" --prepare-abi \
+    --data-volume-uuid "$DATA_VOLUME_UUID" \
     --unixnu "$UNIXNU" --usb-source-inputs "$USB_INPUTS" \
     --gpu-artifact "$GPU_ARTIFACT" --gpu-out "$BUILD/gpu" \
     --uefi "$UEFI" --darwinboot-u "$DARWINBOOT" --uefi-python "$UEFI_PYTHON" \
@@ -318,14 +319,16 @@ tools/build all --standard-permissions \
 `--ipsw` also accepts a local 21H461 restore file. `$STOCK_UEFI` is your exact OPD2413
 `uefi_a.img`. The command uses the Pagani DXE template in the UEFI submodule and verifies all
 46 extracted stock modules. Set `$DATA_VOLUME_UUID` to the Data seed's `volume_uuid` from its
-`seed.json` when compiling the prepared XNU tree. `$IOMEM` and `$SETUP_BOOT` are the device memory map and the pinned
+`seed.json`. `$IOMEM` and `$SETUP_BOOT` are the device memory map and the pinned
 setup kernel image. For `$USB_INPUTS`, `$DATA_SEED` and `$ADT`, use the same installation's
 firmware, signed volume manifests, public verification key, seed and ADT as described in the
 [USB source-build guide](usb-source-build.md). Keep device IDs and private keys local.
 
 This command selects standard sandbox permissions for the public GPU artifact. The
 packaging and structural checks are offline. Verify the desktop, touch, brightness and GPU output
-on the OPD2413 before promoting a candidate to a hardware-tested profile. Use the `ipsw`, `abi`, `gpu` and `uefi` stages to run those steps individually.
+on the OPD2413 before promoting a candidate to a hardware-tested profile. Use the `ipsw`, `xnu`,
+`abi`, `gpu` and `uefi` stages to run those steps individually. For a prepared source build tree
+replace `--build-xnu --xnu-out ...` with `--tree "$BUILD/xnu/erhai/tree" --skip tree`.
 For a rebuilt firmware volume from an earlier run, use `--fd`, `--skip uefi` and omit `--stock-uefi`.
 
 ## Inputs only you can supply

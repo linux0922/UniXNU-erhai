@@ -93,6 +93,23 @@ def stage_tree(args):
     return run([str(REPO / "unixnu"), "--prepare"])
 
 
+def stage_xnu(args):
+    output = Path(args.xnu_out).resolve()
+    command = [PY, "scripts/prepare-desktop-xnu.py", "--output", output]
+    if args.xnu_source:
+        command += ["--source", args.xnu_source]
+    if args.unixnu:
+        command += ["--unixnu", args.unixnu]
+    if args.data_volume_uuid:
+        command += ["--data-volume-uuid", args.data_volume_uuid]
+    if args.xnu_jobs is not None:
+        command += ["--jobs", args.xnu_jobs]
+    code = run(command)
+    if code == 0:
+        args.tree = str(output / "erhai/tree")
+    return code
+
+
 def stage_ipsw(args):
     if not args.ipsw:
         print("ipsw needs --ipsw <local .ipsw> or --ipsw official", file=sys.stderr)
@@ -723,8 +740,8 @@ def stage_all(args):
         print("all with --gpu-artifact requires --standard-permissions and assembly from parts",
               file=sys.stderr)
         return 2
-    if args.prepare_abi and not (args.tree and (args.ipsw or args.prelink_kernelcache)):
-        print("all --prepare-abi needs --tree and --ipsw or --prelink-kernelcache",
+    if args.prepare_abi and not ((args.build_xnu or args.tree) and (args.ipsw or args.prelink_kernelcache)):
+        print("all --prepare-abi needs --build-xnu or --tree, and --ipsw or --prelink-kernelcache",
               file=sys.stderr)
         return 2
     if args.stock_uefi and ("uefi" in skip or not (args.uefi and args.iomem)):
@@ -746,7 +763,11 @@ def stage_all(args):
         code = stage_inputs(args)
         if code:
             return code
-    if "tree" in skip:
+    if args.build_xnu:
+        code = stage_xnu(args)
+        if code:
+            return code
+    elif "tree" in skip:
         note("tree", "--skip")
     else:
         code = stage_tree(args)
@@ -839,6 +860,7 @@ STAGES = {
     "doctor": stage_doctor,
     "inputs": stage_inputs,
     "tree": stage_tree,
+    "xnu": stage_xnu,
     "ipsw": stage_ipsw,
     "abi": stage_abi,
     "gpu": stage_gpu,
@@ -867,6 +889,11 @@ def main():
     parser.add_argument("--out", default="out/erhai.img")
     parser.add_argument("--work", default="work/inputs")
     parser.add_argument("--tree", help="prepared UniXNU tree (default: ~/unixnu-pinned/out/erhai/tree)")
+    parser.add_argument("--build-xnu", action="store_true", help="all: compile a new XNU tree for the desktop build")
+    parser.add_argument("--xnu-out", default="work/desktop-xnu", help="output root for the source XNU build")
+    parser.add_argument("--xnu-source", help="optional local Git mirror of the pinned upstream")
+    parser.add_argument("--xnu-jobs", type=int, help="parallel jobs for the source XNU build")
+    parser.add_argument("--data-volume-uuid", help="APFS Data UUID from seed.json (or ERHAI_DATA_VOLUME_UUID)")
     parser.add_argument("--a830-home", help="directory with libErhaiS9Metal639.a, inputs/ and driver/")
     parser.add_argument("--display-archive", help="libErhaiPresentDisplay.late.a built from these sources")
     parser.add_argument("--reader", help="GpuAddonReader.o (default: compiled from drivers/Adreno830)")
@@ -924,6 +951,8 @@ def main():
     parser.add_argument("--prefix", help="whole UEFI payload (shim included) to put in front of the image")
     parser.add_argument("--fd", help="raw firmware volume; the donor's boot shim is prepended")
     args = parser.parse_args()
+    if args.build_xnu and (args.stage != "all" or args.tree):
+        parser.error("--build-xnu is for all with no external --tree")
     if args.usb_source_inputs and not args.prelink_kernelcache and not (args.stage == "all" and args.ipsw):
         parser.error("--usb-source-inputs requires --prelink-kernelcache or all --ipsw")
     if args.stage in ("abi", "gpu") and args.ipsw:

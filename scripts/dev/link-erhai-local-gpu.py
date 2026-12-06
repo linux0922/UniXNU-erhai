@@ -275,6 +275,7 @@ def prepared_link_command(args, objects, archive_name):
         raise ValueError(f"Mach-O linker missing: {linker}; set ERHAI_XNU_LD to its path")
 
     force_load = "-Wl,-force_load,"
+    desktop_records = (objects / ".erhai-link-records").is_file()
     prepared_archives = []
     usb_count = 0
     for value in archives:
@@ -282,6 +283,9 @@ def prepared_link_command(args, objects, archive_name):
             usb_count += 1
             path = args.usb_companion or args.baseline / "storage-build/build/pagani-usb" / archive_name
             prepared_archives.append(force_load + str(path))
+        elif desktop_records and value.endswith("/libArmCpu.a"):
+            # The freshly built USB companion supplies the SMP ArmCpu object.
+            continue
         elif value.startswith(force_load):
             prepared_archives.append(force_load + str(args.tree / value[len(force_load):]))
         elif value.startswith("-L"):
@@ -290,7 +294,10 @@ def prepared_link_command(args, objects, archive_name):
             prepared_archives.append(str(args.tree / value))
         else:
             prepared_archives.append(value)
-    if usb_count != 1:
+    if usb_count == 0 and args.usb_companion and desktop_records:
+        prepared_archives.extend((force_load + str(args.usb_companion),
+                                  force_load + str(args.display_archive)))
+    elif usb_count != 1:
         raise ValueError("Expected one Erhai USB archive in the prepared XNU recipe")
 
     return [compiler, "--target=arm64-apple-ios17.0", f"--ld-path={linker}", *arguments,
@@ -1113,7 +1120,8 @@ erhai_s9_proc_cpu_ms(proc_t proc)
                                  boot_handoff=args.boot_handoff, desktop_banner=desktop_banner)
     progress, = (value for value in archives if value.endswith("/libBootProgress.a"))
     old_progress, = (value for value in command if value.endswith("/libBootProgress.a"))
-    old_display, = (value for value in command if value.endswith("/libNativeLegacyDisplay.late.a"))
+    old_display, = (value for value in command if value.endswith("/libNativeLegacyDisplay.late.a")
+                    or value == archive_flag + str(args.display_archive))
     new_list = stage / "link.filelist"
     new_list.write_text("\n".join(filelist) + "\n")
     substitutions = {
