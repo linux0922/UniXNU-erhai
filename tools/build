@@ -15,6 +15,7 @@ import contextlib
 import hashlib
 import json
 import os
+import runpy
 import shutil
 import subprocess
 import sys
@@ -710,6 +711,28 @@ def stage_image(args):
     return run(check)
 
 
+def use_install_inputs(args):
+    folder = Path(args.install_inputs).resolve()
+    if not args.build_xnu or any((args.base, args.adt, args.data, args.usb_source_inputs,
+                                  args.usb_companion, args.data_volume_uuid)):
+        print("--install-inputs requires --build-xnu and supplies the Data seed, ADT and USB inputs",
+              file=sys.stderr)
+        return 2
+    try:
+        recipe = runpy.run_path(str(REPO / "scripts/prepare-desktop-install.py"))
+        args.data_volume_uuid = recipe["read_install"](folder)
+    except (OSError, ValueError, KeyError) as error:
+        print(f"--install-inputs: {error}", file=sys.stderr)
+        return 2
+    args.adt = str(folder / "kernel.macho.adt")
+    args.data = str(folder / "data.dbrdisk")
+    args.usb_source_inputs = str(folder / "usb")
+    args.prepare_abi = True
+    if not args.prelink_kernelcache:
+        args.ipsw = args.ipsw or "official"
+    return 0
+
+
 def stage_all(args):
     """Every stage this invocation has inputs for, in dependency order.
 
@@ -720,6 +743,10 @@ def stage_all(args):
     """
     # Fail before the slow work: preparing a tree clones upstream and takes minutes, so discovering
     # at the end that the parts were missing wastes all of it.
+    if args.install_inputs:
+        code = use_install_inputs(args)
+        if code:
+            return code
     if not args.base:
         owed = [f"--{name}" for name in ("addon", "trust", "data") if not getattr(args, name)
                 and not (args.gpu_artifact and name in ("addon", "trust"))]
@@ -882,6 +909,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("stage", choices=sorted(STAGES))
     parser.add_argument("--parts", help="directory of local inputs for reproduce")
+    parser.add_argument("--install-inputs", help="all: directory created by prepare-desktop-install.py prepare")
     parser.add_argument("--profile", default="desktop", help="reproduce profile (default: desktop)")
     parser.add_argument("--standard-permissions", action="store_true",
                         help="build the display and kernel with standard sandbox checks")
@@ -951,6 +979,8 @@ def main():
     parser.add_argument("--prefix", help="whole UEFI payload (shim included) to put in front of the image")
     parser.add_argument("--fd", help="raw firmware volume; the donor's boot shim is prepended")
     args = parser.parse_args()
+    if args.install_inputs and args.stage != "all":
+        parser.error("--install-inputs is for all")
     if args.build_xnu and (args.stage != "all" or args.tree):
         parser.error("--build-xnu is for all with no external --tree")
     if args.usb_source_inputs and not args.prelink_kernelcache and not (args.stage == "all" and args.ipsw):

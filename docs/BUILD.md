@@ -281,6 +281,44 @@ There are two lanes. Pick by what you have, not by what is convenient.
 | **A. Hermetic** — upstream `UniXNU` at `upstream.rev` + this repo | macOS 15 runner (Xcode, iPhoneOS SDK), python 3.12 | kernel payload, Metal userspace bundle | works in CI for kernel payload + userspace bundle; **the A830 driver and display sources are still not wired into `board.toml`** |
 | **B. Developer** — `tools/build` on Linux | Ubuntu/WSL2, LLVM with an Apple target, a base image (or the parts it would supply) | archive + `kernel.macho` + image, with an offline verdict | this is how every image in `docs/STATUS.md` was produced, and what `tools/build` automates |
 
+## First-install desktop inputs
+
+Prepare the APFS RAM Data seed on macOS with Python 3.12+, the pinned UniXNU checkout at
+`c1ecc5b74c9dc4ced13bcfbd81a2c3998025a5e5`, and DarwinBoot at
+`85332b317ee80898fc78939ea64e6ca52d3837a3`. The command extracts the pinned
+OS image, uses a temporary APFS disk and verifies the packed Data seed. Move the small
+`data.dbrdisk` and `seed.json` together to the Linux build host.
+
+```bash
+sudo "$(command -v python3)" scripts/prepare-desktop-install.py seed \
+    --unixnu "$UNIXNU" --darwinboot "$DARWINBOOT" --ipsw official \
+    --cache "$CACHE" --output "$RAM_DATA"
+```
+
+On Linux or WSL, install OpenSSL, e2fsprogs and the UniXNU Linux toolchain with LZFSE.
+Use an empty output path and keep the IPSW cache and output on the same native Linux filesystem.
+Allow about 30 GiB total for the source member cache, decoded OS and ext4 image. Check out
+[Pagani Drivers](https://github.com/IssacL04/UniXNU-Pagani-Drivers/tree/c888efd3ce1b817d13f28783a77cf689cb2255c9)
+and [NativeKeyStoreEvents](https://github.com/UniXNU/NativeKeyStoreEvents/tree/e59bac4ad1ac8825919ae94da8440a64d8ab90b3)
+at the indicated revisions. Set `UNIXNU_UNIQUE_CHIP_ID` in the local environment. Set
+`$USERDATA_BYTES` to the target userdata partition capacity in bytes, in 4 KiB units.
+`$TOUCH_FIRMWARE` is the local NT36536 XN242 blob checked by the desktop USB builder.
+Use a local key path outside the repository. The command creates a key there if it is absent.
+
+```bash
+python3 scripts/prepare-desktop-install.py prepare \
+    --unixnu "$UNIXNU" --darwinboot "$DARWINBOOT" --ipsw official --cache "$CACHE" \
+    --pagani-drivers "$PAGANI_DRIVERS" --keystore "$KEYSTORE" --touch-firmware "$TOUCH_FIRMWARE" \
+    --ram-data "$RAM_DATA" --userdata-bytes "$USERDATA_BYTES" --private-key "$OWNER_KEY" \
+    --output "$INSTALL"
+```
+
+Both commands accept a local 21H461 IPSW path in place of `official`. The Linux step signs the
+two pinned OS images locally, makes `userdata.ext4` with the four paths used by the desktop
+kernel under `/ipados-test`, and reads all four back to verify their hashes. It verifies the
+APFS UUID in the Data seed and creates the device ADT using the hash-pinned OS volume UUID.
+`$INSTALL` contains the image and the inputs used by the boot-image build below.
+
 ## Desktop candidate from local inputs
 
 Run from the repository root in Linux or WSL with Python 3.12+. Use a native Linux filesystem for
@@ -315,6 +353,10 @@ python3 tools/build all --standard-permissions \
     --data "$DATA_SEED" --adt "$ADT" --toml-out "$BUILD/unixnu.toml" \
     --out "$BUILD/erhai-desktop-candidate.img"
 ```
+
+With the generated `$INSTALL`, use `--install-inputs "$INSTALL"` instead of
+`--prepare-abi`, `--data-volume-uuid`, `--usb-source-inputs`, `--data` and `--adt`.
+Keep `--build-xnu` so the kernel uses the paired Data UUID. The build checks the input hashes before compiling.
 
 `--ipsw` also accepts a local 21H461 restore file. `$STOCK_UEFI` is your exact OPD2413
 `uefi_a.img`. The command uses the Pagani DXE template in the UEFI submodule and verifies all
