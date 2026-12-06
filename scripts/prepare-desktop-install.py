@@ -119,13 +119,16 @@ def make_ext4(usb, stage, capacity):
         path = usb / source
         if path.stat().st_size != size:
             raise ValueError(f"Kernel expects {source} to be {size} bytes")
-        (payload / target).hardlink_to(path)
         expected[target] = USB["sha256"](path)
     image = stage / "result/userdata.ext4"
     with image.open("xb") as stream:
         stream.truncate(DISK_BYTES)
     command("mke2fs", "-q", "-F", "-t", "ext4", "-b", "4096", "-m", "0", "-L", "ERHAI_DATA",
             "-O", "none,extent,filetype,sparse_super,large_file", "-d", payload.parent, image)
+    # mke2fs -d leaves zero-filled blocks as holes. The pinned lwext4 reader
+    # expects allocated blocks when it reads the signed volumes.
+    for source, target in FILES.items():
+        command("e2cp", usb / source, f"{image}:/ipados-test/{target}")
     command("e2fsck", "-fn", image)
     for name, digest in expected.items():
         with subprocess.Popen(["debugfs", "-R", f"cat /ipados-test/{name}", str(image)],
@@ -144,7 +147,7 @@ def prepare(args, stage, ipsw):
         raise ValueError("--userdata-bytes must be a positive multiple of 4096")
     if args.userdata_bytes < DISK_BYTES:
         raise ValueError(f"Ext4 image needs {DISK_BYTES} bytes. Device userdata has {args.userdata_bytes} bytes")
-    for tool in ("mke2fs", "e2fsck", "debugfs", "openssl"):
+    for tool in ("mke2fs", "e2cp", "e2fsck", "debugfs", "openssl"):
         if not shutil.which(tool):
             raise ValueError(f"Required tool is missing: {tool}")
     data_uuid = check_seed(args.ram_data, runpy.run_path(str(args.darwinboot / PACKER)))

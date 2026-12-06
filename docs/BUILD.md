@@ -295,7 +295,7 @@ sudo "$(command -v python3)" scripts/prepare-desktop-install.py seed \
     --cache "$CACHE" --output "$RAM_DATA"
 ```
 
-On Linux or WSL, install OpenSSL, e2fsprogs and the UniXNU Linux toolchain with LZFSE.
+On Linux or WSL, install OpenSSL, e2fsprogs, e2tools and the UniXNU Linux toolchain with LZFSE.
 Use an empty output path and keep the IPSW cache and output on the same native Linux filesystem.
 Allow about 30 GiB total for the source member cache, decoded OS and ext4 image. Check out
 [Pagani Drivers](https://github.com/IssacL04/UniXNU-Pagani-Drivers/tree/c888efd3ce1b817d13f28783a77cf689cb2255c9)
@@ -316,7 +316,8 @@ python3 scripts/prepare-desktop-install.py prepare \
 
 Both commands accept a local 21H461 IPSW path in place of `official`. The Linux step signs the
 two pinned OS images locally, makes `userdata.ext4` with the four paths used by the desktop
-kernel under `/ipados-test`, and reads all four back to verify their hashes. It verifies the
+kernel under `/ipados-test`, and reads all four back to verify their hashes. The files are
+written with allocated blocks so the kernel's pinned lwext4 reader can read their zero-filled regions. It verifies the
 APFS UUID in the Data seed and creates the device ADT using the hash-pinned OS volume UUID.
 `$INSTALL` contains the image and the inputs used by the boot-image build below.
 
