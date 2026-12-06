@@ -30,7 +30,9 @@ FILES = {
     "OS.manifest.bin": "OS.manifest",
     "SystemOS.manifest.bin": "SystemOS.manifest",
 }
-BUILD_FILES = ("data.dbrdisk", "kernel.macho.adt", "usb/OS.manifest.bin",
+DISK_SIZES = (6077580800, 3303014400, 47481664, 25805344)
+DISK_BYTES = ((sum(DISK_SIZES) + 256 * MIB + 64 * MIB - 1) // (64 * MIB)) * (64 * MIB)
+BUILD_FILES = ("data.dbrdisk", "seed.json", "kernel.macho.adt", "usb/OS.manifest.bin",
                "usb/SystemOS.manifest.bin", "usb/owner-public.pem", "usb/build-pagani-battery.py",
                "usb/NativeKeyStoreEvents.cpp", "usb/nt36536-xn242.bin")
 
@@ -42,9 +44,15 @@ def read_install(folder):
     for name in BUILD_FILES:
         if USB["sha256"](folder / name) != record["files"][name]:
             raise ValueError(f"Installation file differs from the manifest: {name}")
-    if (folder / "userdata.ext4").stat().st_size != record["userdata_ext4_bytes"]:
-        raise ValueError("Installation userdata image size differs from the manifest")
-    return str(uuid.UUID(record["data_volume_uuid"])).upper()
+    image = folder / "userdata.ext4"
+    if image.stat().st_size != DISK_BYTES or USB["sha256"](image) != record["userdata_ext4_sha256"]:
+        raise ValueError("Installation userdata image differs from the manifest")
+    seed = json.loads((folder / "seed.json").read_text(encoding="utf-8"))
+    identity = uuid.UUID(record["data_volume_uuid"])
+    if (identity != uuid.UUID(seed["volume_uuid"])
+            or seed["packed"]["encoded_sha256"] != record["files"]["data.dbrdisk"]):
+        raise ValueError("Installation Data UUID or packed seed differs from seed.json")
+    return str(identity).upper()
 
 
 def command(*args, **kwargs):
@@ -102,22 +110,20 @@ def local_key(path):
 
 
 def make_ext4(usb, stage, capacity):
+    if DISK_BYTES > capacity:
+        raise ValueError(f"Ext4 image needs {DISK_BYTES} bytes. Device userdata has {capacity} bytes")
     payload = stage / "ext4-source/ipados-test"
     payload.mkdir(parents=True)
     expected = {}
-    total = 0
-    for source, target in FILES.items():
+    for (source, target), size in zip(FILES.items(), DISK_SIZES, strict=True):
         path = usb / source
+        if path.stat().st_size != size:
+            raise ValueError(f"Kernel expects {source} to be {size} bytes")
         (payload / target).hardlink_to(path)
         expected[target] = USB["sha256"](path)
-        total += path.stat().st_size
-    alignment = 64 * MIB
-    size = (total + 256 * MIB + alignment - 1) // alignment * alignment
-    if size > capacity:
-        raise ValueError(f"Ext4 image needs {size} bytes. Device userdata has {capacity} bytes")
     image = stage / "result/userdata.ext4"
     with image.open("xb") as stream:
-        stream.truncate(size)
+        stream.truncate(DISK_BYTES)
     command("mke2fs", "-q", "-F", "-t", "ext4", "-b", "4096", "-m", "0", "-L", "ERHAI_DATA",
             "-O", "none,extent,filetype,sparse_super,large_file", "-d", payload.parent, image)
     command("e2fsck", "-fn", image)
@@ -136,6 +142,8 @@ def prepare(args, stage, ipsw):
         raise ValueError("Set UNIXNU_UNIQUE_CHIP_ID to the device's 16-digit hexadecimal chip ID")
     if args.userdata_bytes <= 0 or args.userdata_bytes % 4096:
         raise ValueError("--userdata-bytes must be a positive multiple of 4096")
+    if args.userdata_bytes < DISK_BYTES:
+        raise ValueError(f"Ext4 image needs {DISK_BYTES} bytes. Device userdata has {args.userdata_bytes} bytes")
     for tool in ("mke2fs", "e2fsck", "debugfs", "openssl"):
         if not shutil.which(tool):
             raise ValueError(f"Required tool is missing: {tool}")
@@ -162,6 +170,7 @@ def prepare(args, stage, ipsw):
     (usb / "nt36536-xn242.bin").write_bytes(touch)
     expected = make_ext4(usb, stage, args.userdata_bytes)
     shutil.copyfile(args.ram_data / "data.dbrdisk", result / "data.dbrdisk")
+    shutil.copyfile(args.ram_data / "seed.json", result / "seed.json")
     root_uuid = USB["VOLUMES"][0][4]
     command(sys.executable, REPO / "tools/build", "adt", "--root-uuid", root_uuid,
             "--adt-out", result / "kernel.macho.adt")
@@ -169,7 +178,8 @@ def prepare(args, stage, ipsw):
         "profile": "erhai-desktop-21H461",
         "data_volume_uuid": data_uuid,
         "ext4_files": expected,
-        "userdata_ext4_bytes": (result / "userdata.ext4").stat().st_size,
+        "userdata_ext4_bytes": DISK_BYTES,
+        "userdata_ext4_sha256": USB["sha256"](result / "userdata.ext4"),
         "files": {name: USB["sha256"](result / name) for name in BUILD_FILES},
     }
     (result / "install-inputs.json").write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")

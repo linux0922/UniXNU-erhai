@@ -301,8 +301,9 @@ Allow about 30 GiB total for the source member cache, decoded OS and ext4 image.
 [Pagani Drivers](https://github.com/IssacL04/UniXNU-Pagani-Drivers/tree/c888efd3ce1b817d13f28783a77cf689cb2255c9)
 and [NativeKeyStoreEvents](https://github.com/UniXNU/NativeKeyStoreEvents/tree/e59bac4ad1ac8825919ae94da8440a64d8ab90b3)
 at the indicated revisions. Set `UNIXNU_UNIQUE_CHIP_ID` in the local environment. Set
-`$USERDATA_BYTES` to the target userdata partition capacity in bytes, in 4 KiB units.
-`$TOUCH_FIRMWARE` is the local NT36536 XN242 blob checked by the desktop USB builder.
+`$USERDATA_BYTES` to the target userdata partition capacity in bytes, a multiple of 4096.
+`$TOUCH_FIRMWARE` is the NT36536 XN242 blob checked by the desktop USB builder.
+The pinned firmware source is linked in the [USB build guide](usb-source-build.md).
 Use a local key path outside the repository. The command creates a key there if it is absent.
 
 ```bash
@@ -341,48 +342,45 @@ run and unpack the inner `erhai-s9-userspace.tgz` so `$GPU_ARTIFACT` contains
 ```bash
 python3 tools/build all --standard-permissions \
     --ipsw official --ipsw-out "$BUILD/ipsw" \
-    --build-xnu --xnu-out "$BUILD/xnu" --prepare-abi \
-    --data-volume-uuid "$DATA_VOLUME_UUID" \
-    --unixnu "$UNIXNU" --usb-source-inputs "$USB_INPUTS" \
+    --build-xnu --xnu-out "$BUILD/xnu" --install-inputs "$INSTALL" \
+    --unixnu "$UNIXNU" \
     --gpu-artifact "$GPU_ARTIFACT" --gpu-out "$BUILD/gpu" \
     --uefi "$UEFI" --darwinboot-u "$DARWINBOOT" --uefi-python "$UEFI_PYTHON" \
     --stock-uefi "$STOCK_UEFI" --iomem "$IOMEM" --setup-boot "$SETUP_BOOT" \
     --dtb-out "$BUILD/dtb" --uefi-work "$BUILD/uefi" \
     --work "$BUILD/inputs" --a830-out "$BUILD/a830/libErhaiS9Metal639.a" \
     --display-out "$BUILD/display/libErhaiPresentDisplay.late.a" \
-    --data "$DATA_SEED" --adt "$ADT" --toml-out "$BUILD/unixnu.toml" \
+    --toml-out "$BUILD/unixnu.toml" \
     --out "$BUILD/erhai-desktop-candidate.img"
 ```
 
-With the generated `$INSTALL`, use `--install-inputs "$INSTALL"` instead of
-`--prepare-abi`, `--data-volume-uuid`, `--usb-source-inputs`, `--data` and `--adt`.
-Keep `--build-xnu` so the kernel uses the paired Data UUID. The build checks the input hashes before compiling.
+The build checks the installation hashes before compiling and configures XNU with the Data
+UUID from the same run. To supply each part manually, replace `--install-inputs "$INSTALL"` with
+`--prepare-abi --data-volume-uuid "$DATA_VOLUME_UUID" --usb-source-inputs "$USB_INPUTS"`
+and `--data "$DATA_SEED" --adt "$ADT"`.
 
 `--ipsw` also accepts a local 21H461 restore file. `$STOCK_UEFI` is your exact OPD2413
 `uefi_a.img`. The command uses the Pagani DXE template in the UEFI submodule and verifies all
-46 extracted stock modules. Set `$DATA_VOLUME_UUID` to the Data seed's `volume_uuid` from its
-`seed.json`. `$IOMEM` and `$SETUP_BOOT` are the device memory map and the pinned
-setup kernel image. For `$USB_INPUTS`, `$DATA_SEED` and `$ADT`, use the same installation's
-firmware, signed volume manifests, public verification key, seed and ADT as described in the
-[USB source-build guide](usb-source-build.md). Keep device IDs and private keys local.
+46 extracted stock modules. `$IOMEM` and `$SETUP_BOOT` are the device memory map and the pinned
+setup kernel image. Keep device IDs and private keys local.
 
 This command selects standard sandbox permissions for the public GPU artifact. The
 packaging and structural checks are offline. Verify the desktop, touch, brightness and GPU output
 on the OPD2413 before promoting a candidate to a hardware-tested profile. Use the `ipsw`, `xnu`,
-`abi`, `gpu` and `uefi` stages to run those steps individually. For a prepared source build tree
-replace `--build-xnu --xnu-out ...` with `--tree "$BUILD/xnu/erhai/tree" --skip tree`.
+`abi`, `gpu` and `uefi` stages to run those steps individually. For a prepared source build tree,
+use the manual inputs above with `--tree "$BUILD/xnu/erhai/tree" --skip tree`.
 For a rebuilt firmware volume from an earlier run, use `--fd`, `--skip uefi` and omit `--stock-uefi`.
 
 ## Inputs only you can supply
 
 Git in this repository cannot carry these. A build must stop and name the missing one instead of guessing.
 
-1. **iPadOS 17.7.11 (21H461) IPSW** from Apple. `scripts/prepare-gpu-ufs.py` turns it into the local-UFS root
-   volume and the RAM Data seed. Hash every output; the same volume must be used for build and for boot.
+1. **iPadOS 17.7.11 (21H461) IPSW** from Apple. The first-install commands turn it into signed local-UFS
+   inputs and the APFS RAM Data seed.
 2. **`unique-chip-id`** (a 16-hex-digit per-unit value). `board.toml` marks it `required`; the kernel hangs in
    `gethostuuid()` without it. Never commit it.
-3. **The root volume UUID** your IPSW produced (`chosen/root-matching`). `scripts/prepare-gpu-ufs.py` prints it;
-   without it XNU never matches the APFS volume it booted from.
+3. **The root volume UUID** for `chosen/root-matching`. The first-install command fills this from
+   the pinned 21H461 OS volume when it generates the ADT.
 4. **A macOS host** for `scripts/build-erhai-s9-userspace.py` (Metal plugin + Turnip, signed for iOS). Linux
    cannot produce this artifact. `.github/workflows/erhai-s9-userspace.yml` runs the same script on `macos-15`
    and uploads the bundle, so a fork of this repository can produce it without owning a Mac.
