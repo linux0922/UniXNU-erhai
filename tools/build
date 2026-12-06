@@ -80,9 +80,8 @@ def stage_doctor(args):
     for name, ok, detail in rows:
         print(f"  {'ok  ' if ok else 'MISS'} {name:<{width}}  {detail}")
     print("\nThe container's structure is in the repository (baseline/container), so a donor image is not needed:")
-    print("`tools/build container --skeleton` assembles from parts. Still yours to produce: the GPU addon")
-    print("(scripts/build-erhai-s9-userspace.py on macOS, or the macos-15 workflow artifact) and the trust")
-    print("cache (your own key). Firmware, DTB, ADT, loader config, kernel and both archives build here.")
+    print("`tools/build all --gpu-artifact` prepares the addon and its matching trust bundle")
+    print("from the macOS userspace artifact and original IPSW trust data.")
     return 0
 
 
@@ -92,6 +91,47 @@ def stage_inputs(args):
 
 def stage_tree(args):
     return run([str(REPO / "unixnu"), "--prepare"])
+
+
+def stage_ipsw(args):
+    if not args.ipsw:
+        print("ipsw needs --ipsw <local .ipsw> or --ipsw official", file=sys.stderr)
+        return 2
+    unixnu = args.unixnu or str(Path.home() / "UniXNU")
+    folder = Path(args.ipsw_out).resolve()
+    code = run([PY, "scripts/prepare-desktop-ipsw.py", "--unixnu", unixnu,
+                "--ipsw", args.ipsw, "--output", str(folder)])
+    if code == 0:
+        args.prelink_kernelcache = args.prelink_kernelcache or str(folder / "kernelcache.decompressed")
+        args.original_trust = args.original_trust or str(folder / "original-static-system.bundle")
+    return code
+
+
+def stage_abi(args):
+    if not args.tree or not args.prelink_kernelcache:
+        print("abi needs --tree with XNU compile records and --prelink-kernelcache (or --ipsw)",
+              file=sys.stderr)
+        return 2
+    command = [PY, "scripts/prepare-desktop-abi.py", "--tree", args.tree,
+               "--kernelcache", args.prelink_kernelcache, "--output", str(Path(args.tree) / "build"),
+               "--clang", args.usb_clang or "clang"]
+    if args.darwinboot:
+        command += ["--darwinboot", args.darwinboot]
+    return run(command)
+
+
+def stage_gpu(args):
+    if not args.gpu_artifact or not args.original_trust:
+        print("gpu needs --gpu-artifact and --original-trust (or --ipsw)", file=sys.stderr)
+        return 2
+    unixnu = args.unixnu or str(Path.home() / "UniXNU")
+    folder = Path(args.gpu_out).resolve()
+    code = run([PY, "scripts/prepare-desktop-gpu.py", "--unixnu", unixnu, "--output", str(folder),
+                "--artifact", args.gpu_artifact, "--original-trust", args.original_trust])
+    if code == 0:
+        args.addon = str(folder / "kernel.macho.gpuaddon")
+        args.trust = str(folder / "kernel.macho.trustcache")
+    return code
 
 
 def a830_source(args):
@@ -326,13 +366,13 @@ def stage_dtb(args):
 
 
 def stage_uefi(args):
-    if not args.dtb:
-        built = Path(args.dtb_out) / "erhai.dtb"
-        if built.is_file():
-            args.dtb = str(built)
-            print(f"using the plain DTB from the dtb stage: {built}")
-    required = {"--uefi": args.uefi, "--unixnu": args.unixnu_dir, "--darwinboot": args.darwinboot_u,
-                "--dtb": args.dtb, "--iomem": args.iomem}
+    built = Path(args.dtb_out) / "erhai.dtb"
+    firmware_dtb = args.dtb
+    if built.is_file() and (not firmware_dtb or (args.stage == "all" and args.setup_boot)):
+        firmware_dtb = str(built)
+    unixnu = args.unixnu_dir or args.unixnu
+    required = {"--uefi": args.uefi, "--unixnu-dir": unixnu, "--darwinboot-u": args.darwinboot_u,
+                "--dtb": firmware_dtb, "--iomem": args.iomem}
     missing = [name for name, value in required.items() if not value]
     if missing:
         print(f"uefi needs {', '.join(missing)} (see docs/BUILD.md)", file=sys.stderr)
@@ -342,8 +382,11 @@ def stage_uefi(args):
         return 2
     python = args.uefi_python or PY
     command = [python, "scripts/build-erhai-uefi.py",
-               "--uefi", args.uefi, "--unixnu", args.unixnu_dir, "--darwinboot", args.darwinboot_u,
-               "--dtb", args.dtb, "--iomem", args.iomem, "--work", args.uefi_work]
+               "--uefi", args.uefi, "--unixnu", unixnu, "--darwinboot", args.darwinboot_u,
+               "--dtb", firmware_dtb, "--iomem", args.iomem, "--work", args.uefi_work]
+    for flag, value in (("--stock-uefi", args.stock_uefi), ("--pagani-binaries", args.pagani_binaries)):
+        if value:
+            command += [flag, value]
     return run(command)
 
 
@@ -560,6 +603,8 @@ def build_usb_companion(args, folder):
         "touch-firmware": root / "nt36536-xn242.bin",
         "storage-audit": root / "storage-audit.json",
     }
+    if args.prepare_abi:
+        paths["storage-audit"] = Path(args.tree).resolve() / "build/storage-audit.json"
     for path in (*paths.values(), root / "OS.manifest.bin", root / "SystemOS.manifest.bin",
                  root / "owner-public.pem"):
         if not path.is_file():
@@ -659,8 +704,8 @@ def stage_all(args):
     # Fail before the slow work: preparing a tree clones upstream and takes minutes, so discovering
     # at the end that the parts were missing wastes all of it.
     if not args.base:
-        owed = [f"--{name}" for name in ("addon", "trust", "data")
-                if not getattr(args, name)]
+        owed = [f"--{name}" for name in ("addon", "trust", "data") if not getattr(args, name)
+                and not (args.gpu_artifact and name in ("addon", "trust"))]
         if not args.adt and not (args.root_uuid and
                                  (args.unique_chip_id or os.environ.get("UNIXNU_UNIQUE_CHIP_ID"))):
             owed.append("--adt, or --root-uuid with --unique-chip-id so the adt stage can build it")
@@ -674,6 +719,27 @@ def stage_all(args):
     def note(stage, why):
         skipped.append(f"{stage} ({why})")
 
+    if args.gpu_artifact and (args.base or args.addon or args.trust or not args.standard_permissions):
+        print("all with --gpu-artifact requires --standard-permissions and assembly from parts",
+              file=sys.stderr)
+        return 2
+    if args.prepare_abi and not (args.tree and (args.ipsw or args.prelink_kernelcache)):
+        print("all --prepare-abi needs --tree and --ipsw or --prelink-kernelcache",
+              file=sys.stderr)
+        return 2
+    if args.stock_uefi and ("uefi" in skip or not (args.uefi and args.iomem)):
+        print("all --stock-uefi needs --uefi and --iomem with the uefi stage enabled", file=sys.stderr)
+        return 2
+    if args.darwinboot_u and not args.darwinboot:
+        args.darwinboot = str(Path(args.darwinboot_u) / "DarwinBootPkg/Driver")
+    if args.ipsw:
+        code = stage_ipsw(args)
+        if code:
+            return code
+    if args.gpu_artifact:
+        code = stage_gpu(args)
+        if code:
+            return code
     if "inputs" in skip:
         note("inputs", "--skip")
     else:
@@ -684,6 +750,10 @@ def stage_all(args):
         note("tree", "--skip")
     else:
         code = stage_tree(args)
+        if code:
+            return code
+    if args.prepare_abi:
+        code = stage_abi(args)
         if code:
             return code
 
@@ -769,6 +839,9 @@ STAGES = {
     "doctor": stage_doctor,
     "inputs": stage_inputs,
     "tree": stage_tree,
+    "ipsw": stage_ipsw,
+    "abi": stage_abi,
+    "gpu": stage_gpu,
     "a830": stage_a830,
     "adt": stage_adt,
     "toml": stage_toml,
@@ -802,6 +875,12 @@ def main():
     usb.add_argument("--usb-source-inputs", help="local input directory for building the desktop USB companion")
     parser.add_argument("--usb-clang", help="LLVM clang for desktop USB objects (default: clang on PATH)")
     parser.add_argument("--prelink-kernelcache", help="local decompressed original 21H461 kernelcache")
+    parser.add_argument("--ipsw", help="local 21H461 restore IPSW, or official for Apple's pinned URL")
+    parser.add_argument("--ipsw-out", default="work/desktop-ipsw", help="output for the original kernelcache and trust")
+    parser.add_argument("--prepare-abi", action="store_true", help="generate the desktop ABI products in --tree")
+    parser.add_argument("--gpu-artifact", help="extracted directory of the macOS S9 userspace artifact")
+    parser.add_argument("--original-trust", help="original two-module trust bundle from the pinned IPSW")
+    parser.add_argument("--gpu-out", default="work/desktop-gpu", help="output for the GPU addon and matching trust")
     parser.add_argument("--inputs", help="A830 inputs directory (default: ~/erhai-a830-s0/inputs)")
     parser.add_argument("--unixnu", help="UniXNU checkout that carries the SMMU kit (default: ~/UniXNU)")
     parser.add_argument("--skip", help="comma-separated stages for `all` to skip, e.g. inputs,tree")
@@ -815,6 +894,8 @@ def main():
     parser.add_argument("--iomem", help="device iomem dump covering 0x8c0000000-0x9c0000000")
     parser.add_argument("--uefi-work", default="work/uefi", help="staging directory for the UEFI build")
     parser.add_argument("--uefi-python", help="interpreter with edk2toolext installed (default: this one)")
+    parser.add_argument("--stock-uefi", help="exact OPD2413 stock uefi_a.img for the UEFI build")
+    parser.add_argument("--pagani-binaries", help="Pagani DXE template directory for the UEFI build")
     parser.add_argument("--a830-out", default="work/a830/libErhaiS9Metal639.a")
     parser.add_argument("--display-out", default="work/display/libErhaiPresentDisplay.late.a")
     parser.add_argument("--darwinboot", help="DarwinBootPkg/Driver directory (supplies DiagFont.h)")
@@ -843,8 +924,12 @@ def main():
     parser.add_argument("--prefix", help="whole UEFI payload (shim included) to put in front of the image")
     parser.add_argument("--fd", help="raw firmware volume; the donor's boot shim is prepended")
     args = parser.parse_args()
-    if args.usb_source_inputs and not args.prelink_kernelcache:
-        parser.error("--usb-source-inputs requires --prelink-kernelcache")
+    if args.usb_source_inputs and not args.prelink_kernelcache and not (args.stage == "all" and args.ipsw):
+        parser.error("--usb-source-inputs requires --prelink-kernelcache or all --ipsw")
+    if args.stage in ("abi", "gpu") and args.ipsw:
+        code = stage_ipsw(args)
+        if code:
+            return code
     return STAGES[args.stage](args)
 
 

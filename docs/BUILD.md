@@ -163,7 +163,7 @@ Put these files in `DIR`, using your own firmware and signed storage inputs:
 | --- | --- |
 | `build-pagani-battery.py`, `NativeKeyStoreEvents.cpp` | Pinned sources linked in the USB source build guide |
 | `nt36536-xn242.bin` | Matching OPD2413 touch firmware |
-| `storage-audit.json` | 21H461 storage ABI audit from the prepared tree |
+| `storage-audit.json` | 21H461 storage ABI audit, generated automatically when `all` uses `--prepare-abi` |
 | `OS.manifest.bin`, `SystemOS.manifest.bin`, `owner-public.pem` | Signed manifests for the local volumes and the public verification key |
 
 The compiler verifies the signatures, extracts the storage imports from the compiled objects, and
@@ -266,10 +266,9 @@ the A830 side: 49 members compile from `drivers/Adreno830` plus the board tree's
 `Adreno830Start.cpp` and `NativeAdrenoMemory.cpp` are composed with the driver build's fragments before compiling —
 `--no-compose` compiles the plain files instead, which is only useful for showing the difference.
 
-Two parts are still not produced by this repository: the **GPU addon** (signed with the iPhoneOS SDK,
-so macOS only) and the **trust cache** (the owner's key). Everything else in the container is built
-here: the volume structure, the firmware volume, the DTB, the ADT, the Data seed and the kernel.
-`doctor` names the two rather than failing later inside the link.
+For the standard-permissions desktop candidate, `tools/build gpu` produces the GPU addon and matching
+trust bundle from the signed iPhoneOS artifact and the IPSW's original trust modules. The OS and
+SystemOS volume manifests still use the owner's local storage signing key.
 
 The display archive needs two things the tree supplies: `OriginalLegacyFramebufferABI.h` and `original-bindings.S`,
 which are the output of auditing the original kernelcache. Rebuilding the archive works from those; rebuilding *the
@@ -281,6 +280,53 @@ There are two lanes. Pick by what you have, not by what is convenient.
 | --- | --- | --- | --- |
 | **A. Hermetic** — upstream `UniXNU` at `upstream.rev` + this repo | macOS 15 runner (Xcode, iPhoneOS SDK), python 3.12 | kernel payload, Metal userspace bundle | works in CI for kernel payload + userspace bundle; **the A830 driver and display sources are still not wired into `board.toml`** |
 | **B. Developer** — `tools/build` on Linux | Ubuntu/WSL2, LLVM with an Apple target, a base image (or the parts it would supply) | archive + `kernel.macho` + image, with an offline verdict | this is how every image in `docs/STATUS.md` was produced, and what `tools/build` automates |
+
+## Desktop candidate from local inputs
+
+Run from the repository root in Linux or WSL with Python 3.12+. Use a native Linux filesystem for
+the XNU and EDK2 build directories. Use a compiled 21H461 XNU tree with compiler records and the desktop configuration. Set up the UniXNU Linux toolchain using
+`scripts/linux/setup-toolchain.py` in the UniXNU checkout at `c1ecc5b74c9dc4ced13bcfbd81a2c3998025a5e5`.
+Set `UNIXNU_TOOLCHAIN` if installed outside `/opt/unixnu-linux`, and put its `llvm/bin` on `PATH`.
+For UEFI use the pinned checkouts from the [UEFI input table](#build-the-uefi-prefix), initialise
+their submodules, compile BaseTools and export `EDK_TOOLS_PATH`. Install the firmware project's
+Python requirements and `uefi_firmware` in the UEFI interpreter. Set `CLANG_BIN` to the directory
+containing the UEFI toolchain's `clang`, `llvm-lib` and `lld-link`, with a trailing slash. The
+Linux build was tested with LLVM 18 for UEFI. Use a disposable UEFI checkout,
+since the build applies the board patches and stages files under `Binaries/erhai`.
+
+Download `erhai-s9-metal-userspace-arm64-ios17` from a successful
+[S9 userspace workflow](https://github.com/linux0922/UniXNU-erhai/actions/workflows/erhai-s9-userspace.yml)
+run and unpack the inner `erhai-s9-userspace.tgz` so `$GPU_ARTIFACT` contains
+`SHA256SUMS` and `NativeAdrenoMetal.bundle`. The packing stage checks all artifact files and the
+4 KiB CodeDirectory hashes. It appends the two plugin identities to the original trust bundle.
+
+```bash
+tools/build all --standard-permissions \
+    --ipsw official --ipsw-out "$BUILD/ipsw" \
+    --tree "$XNU_TREE" --prepare-abi --skip tree \
+    --unixnu "$UNIXNU" --usb-source-inputs "$USB_INPUTS" \
+    --gpu-artifact "$GPU_ARTIFACT" --gpu-out "$BUILD/gpu" \
+    --uefi "$UEFI" --darwinboot-u "$DARWINBOOT" --uefi-python "$UEFI_PYTHON" \
+    --stock-uefi "$STOCK_UEFI" --iomem "$IOMEM" --setup-boot "$SETUP_BOOT" \
+    --dtb-out "$BUILD/dtb" --uefi-work "$BUILD/uefi" \
+    --work "$BUILD/inputs" --a830-out "$BUILD/a830/libErhaiS9Metal639.a" \
+    --display-out "$BUILD/display/libErhaiPresentDisplay.late.a" \
+    --data "$DATA_SEED" --adt "$ADT" --toml-out "$BUILD/unixnu.toml" \
+    --out "$BUILD/erhai-desktop-candidate.img"
+```
+
+`--ipsw` also accepts a local 21H461 restore file. `$STOCK_UEFI` is your exact OPD2413
+`uefi_a.img`. The command uses the Pagani DXE template in the UEFI submodule and verifies all
+46 extracted stock modules. Set `$DATA_VOLUME_UUID` to the Data seed's `volume_uuid` from its
+`seed.json` when compiling the prepared XNU tree. `$IOMEM` and `$SETUP_BOOT` are the device memory map and the pinned
+setup kernel image. For `$USB_INPUTS`, `$DATA_SEED` and `$ADT`, use the same installation's
+firmware, signed volume manifests, public verification key, seed and ADT as described in the
+[USB source-build guide](usb-source-build.md). Keep device IDs and private keys local.
+
+This command selects standard sandbox permissions for the public GPU artifact. The
+packaging and structural checks are offline. Verify the desktop, touch, brightness and GPU output
+on the OPD2413 before promoting a candidate to a hardware-tested profile. Use the `ipsw`, `abi`, `gpu` and `uefi` stages to run those steps individually.
+For a rebuilt firmware volume from an earlier run, use `--fd`, `--skip uefi` and omit `--stock-uefi`.
 
 ## Inputs only you can supply
 
