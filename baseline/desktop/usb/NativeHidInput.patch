@@ -1,0 +1,65 @@
+--- a/NativeHidInput.cpp
++++ b/NativeHidInput.cpp
+@@ -30,7 +30,7 @@
+     0x75,0x01,0x95,0x01,0x81,0x02,
+     0x75,0x07,0x95,0x01,0x81,0x03,0xc0
+ };
+-// Report 3: ten-finger Touch Screen collection (Tip Switch, Untouch (set when the tip is up), Contact Identifier, X, Y per finger, then Contact Count).
++// Report 3: ten-finger Touch Screen collection (Tip Switch, Confidence (set on both down and up), Contact Identifier, X, Y per finger, then Contact Count).
+ // Coordinates are normalised to 0..32767 on both axes by the producer.
+ #define FINGER_DESC \
+     0x09,0x22,0xa1,0x02, 0x09,0x42,0x15,0x00,0x25,0x01,0x75,0x01,0x95,0x01,0x81,0x02, 0x09,0x47,0x81,0x02, 0x75,0x06,0x95,0x01,0x81,0x03, \
+@@ -61,7 +61,7 @@
+ static const int32_t kEdgeX=48*65536/3048,kEdgeY=48*65536/2032;
+ static uintptr_t originalDispatch;
+ static bool fromEdge[kContacts];
+-extern "C" {volatile uint32_t native_touch_edge_stats[4];}   // [0] installed, [1] contacts begun, [2] of them at an edge, [3] skipped events
++extern "C" {volatile uint32_t native_touch_edge_stats[6];}   // [0] installed, [1] contacts begun, [2] of them at an edge, [3] skipped events
+ template <typename R,typename... A> static R call(void *object,unsigned slot,A... args) {
+     return reinterpret_cast<R (*)(void *,A...)>((*reinterpret_cast<uintptr_t **>(object))[slot])(object,args...);
+ }
+@@ -84,7 +84,9 @@
+     return edged;
+ }
+ static void dispatch(IOService *self,OSObject *event,IOOptionBits options) {
++    native_touch_edge_stats[4]=native_touch_edge_stats[4]+1;
+     if(event && call<uint32_t,IOOptionBits>(event,kGetType,0)==kDigitizer) {
++        native_touch_edge_stats[5]=native_touch_edge_stats[5]+1;
+         OSArray *children=*reinterpret_cast<OSArray **>(reinterpret_cast<uint8_t *>(event)+24);
+         if(children && OSDynamicCast(OSArray,children) && children->getCount()) {
+             // A collection (the driver's touch-screen dispatch): its mask is the union of its fingers', so it takes the bit as well.
+@@ -162,7 +164,7 @@
+         for(unsigned i=0;i<count && slot<TOUCH_FINGERS;++i,++slot) {
+             unsigned x=transformCoordinate(xs[i],30480),y=transformCoordinate(ys[i],20320);
+             unsigned char *f=report+1+slot*6;
+-            f[0]=1;f[1]=(unsigned char)(ids[i]&0xff);f[2]=(unsigned char)x;f[3]=(unsigned char)(x>>8);f[4]=(unsigned char)y;f[5]=(unsigned char)(y>>8);
++            f[0]=3;f[1]=(unsigned char)(ids[i]&0xff);f[2]=(unsigned char)x;f[3]=(unsigned char)(x>>8);f[4]=(unsigned char)y;f[5]=(unsigned char)(y>>8);
+             self->prevIds[slot]=ids[i];self->prevX[slot]=(int)x;self->prevY[slot]=(int)y;
+         }
+         unsigned downCount=slot;
+@@ -230,7 +232,7 @@
+         else {self->down=false;source->setTimeoutMS(1000);}
+     }
+ public:
+-    void setTouchOnly() {touchOnly=true;}
++    void enableCombinedTouch() {touchEnabled=true;}
+     IOWorkLoop *getWorkLoop() const override {return inputLoop;}
+     OSString *newTransportString() const override {return OSString::withCString(touchOnly?"SPI":"Virtual");}
+     OSString *newProductString() const override {return OSString::withCString(touchOnly?"Offline touch digitizer":"Offline HID input probe");}
+@@ -254,8 +256,8 @@
+         // keyboard. This is a matching property, not a client entitlement.
+         if(!setProperty("HIDDefaultBehavior",true))return false;
+         unsigned touch=0;
+-        touchEnabled=PE_parse_boot_argn("sheng-touch-hid",&touch,sizeof(touch)) && touch==1;
+-        if(touchOnly||touchEnabled){setProperty("Built-In",true);setProperty("DisplayIntegrated",true);}
++        touchEnabled=touchEnabled || (PE_parse_boot_argn("sheng-touch-hid",&touch,sizeof(touch)) && touch==1);
++        if(touchOnly||touchEnabled){setProperty("Built-In",true);setProperty("DisplayIntegrated",true);setProperty("DigitizerCollectionDispatch",true);}
+         if(!IOHIDDevice::start(provider))return false;
+         timer=IOTimerEventSource::timerEventSource(this,tick);
+         if(!timer || inputLoop->addEventSource(timer)!=kIOReturnSuccess) {
+@@ -277,4 +279,4 @@
+ };
+ OSDefineMetaClassAndStructors(NativeHidInput,IOHIDDevice)
+ extern "C" IOService *native_hid_input_allocate(void) {return new NativeHidInput;}
+-extern "C" IOService *native_hid_touch_allocate(void) {NativeHidInput *device=new NativeHidInput;if(device)device->setTouchOnly();return device;}
++extern "C" IOService *native_hid_touch_allocate(void) {NativeHidInput *device=new NativeHidInput;if(device)device->enableCombinedTouch();return device;}

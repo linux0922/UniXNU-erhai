@@ -86,8 +86,8 @@ struct Machine {
                     if (w == Pw::Dbi && off == 0x72c) return linked ? 0x10u : 0;
                     if (w == Pw::Config) {
                         assert(linked && m.wlan && (m.pcie[2][4] >> 31));
-                        ++m.configReads;
-                        return 0x110e17cbu;
+                        if (off == 0) { ++m.configReads; return 0x110e17cbu; }
+                        return 0u;
                     }
                     return m.pcie[unsigned(w)][off];
                 },
@@ -124,7 +124,7 @@ struct Machine {
                 if (m.releaseFault) return false;
                 m.noc = false;
                 return true;
-            }};
+            }, nullptr};
     }
 };
 Sm8750CmdDb Machine::db{};
@@ -152,6 +152,18 @@ int main() {
     ok.releaseFault = false;
     assert(ErhaiWifi::stop(ok.io(), state) && state.stage == ErhaiWifi::Stage::Idle);
     assert(ok.perst && !ok.noc);
+
+    Machine observer;
+    auto observerIo = observer.io();
+    observerIo.readRail = [](void *, unsigned index, uint32_t *mv, bool *enabled) {
+        *mv = ErhaiWifiPower::rails[index].minimumMv;
+        *enabled = true;
+        return true;
+    };
+    disabledRail = ErhaiWifiPower::Ldof1;
+    assert(ErhaiWifi::start(observerIo, state) && state.railMask == 0x1ff);
+    assert(ErhaiWifi::stop(observerIo, state));
+    disabledRail = ErhaiWifiPower::SupplyCount;
 
     Machine failed;
     failed.linkFault = true;

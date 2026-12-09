@@ -70,7 +70,7 @@ diff --git a/src/freedreno/vulkan/tu_knl_darwin.cc b/src/freedreno/vulkan/tu_knl
 -   if (direct && !(type_text && *type_text))
 -      open_type = 0;
 +   const char *service_name = "NativeAdrenoGpuPublished";
-+   const uint32_t open_type = 0;
++   const uint32_t open_type = 0x4147;
     io_service_t service = IOServiceGetMatchingService(
        kIOMainPortDefault, IOServiceMatching(service_name));
     if (!service)

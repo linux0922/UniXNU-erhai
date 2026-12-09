@@ -3,6 +3,10 @@
 Target: OnePlus Pad 2 Pro **OPD2413** (`erhai`, SM8750 + Adreno 830), iPadOS **17.7.11 / 21H461**, booted with
 `fastboot boot` from RAM. Nothing here writes a partition.
 
+For a local baseline with pinned kernel, firmware, DTB, addon and loader configuration,
+see [one-command image assembly](REPRODUCE.md). The source build below uses a prepared tree
+and companion objects.
+
 ## Checking a build without hardware
 
 ```bash
@@ -123,6 +127,64 @@ was not linked for; `--prefix` takes a whole payload when you already have one.
 
 ## Quick start
 
+Set `ERHAI_BASE` to the directory with the local-UFS companion build if it lives outside the default
+path listed below. Without a saved `link-command.json`, the linker derives the command and file list
+from the prepared XNU tree. It also rebuilds `bsd_init.o` from the prepared source and compile record.
+When the reference objects are absent, the linker builds `NativeAdrenoSha256.o` from
+`drivers/Adreno830` and `libErhaiExt4.a` from the revision in `baseline/PIN-LWEXT4`.
+`tools/build inputs` fetches lwext4. Set `ERHAI_LWEXT4_SOURCE` to use an existing checkout of that revision.
+When the old `source-kernel.macho` is absent, A830 symbol isolation uses the USB companion archive
+and the standalone SHA-256 symbol. A separately assembled archive can be passed as
+`--usb-companion /path/to/libErhaiUsbArmCpu.a` to `tools/build image` or `tools/build all`.
+The build reads the matching `NativeHidInput.cpp` alongside that archive for the buttons stage.
+Without this option the older `storage-build/` layout is used.
+Set `ERHAI_XNU_LD`
+if the Mach-O linker is installed outside the default Linux toolchain path.
+The separate `--base` argument supplies the boot image used for packaging.
+
+Pass `--prelink-kernelcache` to `tools/build image` or `tools/build all`, or set
+`ERHAI_PRELINK_KERNELCACHE` to the decompressed original 21H461 kernelcache obtained from your
+own iPadOS input. The prelink stage checks its SHA-256 against `board.toml` and uses the prepared
+tree's prelink tool and the board's root list. This replaces the private `amfi/prelink-command.json`
+recipe. The previously recorded recipe remains available when the variable is unset.
+
+### Assemble the desktop USB and touch companion
+
+For a single source build invocation, pass `--usb-source-inputs DIR --prelink-kernelcache KERNELCACHE`
+to `tools/build image` or `tools/build all`. This builds all thirteen companion objects plus the
+matching HID source. The prepared XNU tree supplies the other two objects
+(`hid-original-bindings.o` and `NativeRamBlock.o`). Use `--unixnu` for the pinned UniXNU checkout
+described in the [USB source build guide](usb-source-build.md#编译和链接-usb-触控内核组件),
+and `--usb-clang` when the ARM64 iOS clang is outside the normal path.
+
+Put these files in `DIR`, using your own firmware and signed storage inputs:
+
+| File | Source |
+| --- | --- |
+| `build-pagani-battery.py`, `NativeKeyStoreEvents.cpp` | Pinned sources linked in the USB source build guide |
+| `nt36536-xn242.bin` | Matching OPD2413 touch firmware |
+| `storage-audit.json` | 21H461 storage ABI audit, generated automatically when `all` uses `--prepare-abi` |
+| `OS.manifest.bin`, `SystemOS.manifest.bin`, `owner-public.pem` | Signed manifests for the local volumes and the public verification key |
+
+The compiler verifies the signatures, extracts the storage imports from the compiled objects, and
+checks the USB class ABI against the hash-pinned original kernelcache before binding it.
+
+For manual runs, build the USB objects with `--local-ufs --kernelcache KERNELCACHE`, then run:
+
+```bash
+python3 scripts/assemble-usb-companion.py --tree "$XNU_TREE" \
+    --usb-objects "$BUILD/usb-objects" \
+    --output "$BUILD/usb-companion"
+```
+
+Use `--usb-companion "$BUILD/usb-companion/libErhaiUsbArmCpu.a"` for the desktop source link.
+The archive assembler checks the root profile and writes the members in the tested link order.
+`--audited` remains available for a legacy separate directory of manually built platform objects.
+
+To build with standard sandbox checks, use `tools/build all --standard-permissions ...`. When running
+the stages manually, pass `--standard-permissions` to both `tools/build display` and
+`tools/build image`. An existing display archive must also have been built in that mode.
+
 ```bash
 tools/build doctor        # lists what is missing, does not guess
 tools/build inputs        # pinned third-party trees (baseline + A830 reference)
@@ -204,10 +266,9 @@ the A830 side: 49 members compile from `drivers/Adreno830` plus the board tree's
 `Adreno830Start.cpp` and `NativeAdrenoMemory.cpp` are composed with the driver build's fragments before compiling —
 `--no-compose` compiles the plain files instead, which is only useful for showing the difference.
 
-Two parts are still not produced by this repository: the **GPU addon** (signed with the iPhoneOS SDK,
-so macOS only) and the **trust cache** (the owner's key). Everything else in the container is built
-here: the volume structure, the firmware volume, the DTB, the ADT, the Data seed and the kernel.
-`doctor` names the two rather than failing later inside the link.
+For the standard-permissions desktop candidate, `tools/build gpu` produces the GPU addon and matching
+trust bundle from the signed iPhoneOS artifact and the IPSW's original trust modules. The OS and
+SystemOS volume manifests still use the owner's local storage signing key.
 
 The display archive needs two things the tree supplies: `OriginalLegacyFramebufferABI.h` and `original-bindings.S`,
 which are the output of auditing the original kernelcache. Rebuilding the archive works from those; rebuilding *the
@@ -220,16 +281,150 @@ There are two lanes. Pick by what you have, not by what is convenient.
 | **A. Hermetic** — upstream `UniXNU` at `upstream.rev` + this repo | macOS 15 runner (Xcode, iPhoneOS SDK), python 3.12 | kernel payload, Metal userspace bundle | works in CI for kernel payload + userspace bundle; **the A830 driver and display sources are still not wired into `board.toml`** |
 | **B. Developer** — `tools/build` on Linux | Ubuntu/WSL2, LLVM with an Apple target, a base image (or the parts it would supply) | archive + `kernel.macho` + image, with an offline verdict | this is how every image in `docs/STATUS.md` was produced, and what `tools/build` automates |
 
+## One-command desktop build
+
+After preparing the RAM Data seed on macOS and collecting the tablet's local inputs, use one
+command on Linux or WSL to generate the installation materials and boot candidate. Install the
+host tools described in [Desktop candidate from local inputs](#desktop-candidate-from-local-inputs)
+and use an initialized disposable UEFI checkout with compiled BaseTools.
+
+Save the following as a local TOML file. Relative paths are resolved against that file.
+
+```toml
+output = "erhai-first-build"
+owner_key = "keys/owner.pem"
+ram_data = "ram-data"
+touch_firmware = "nt36536-xn242.bin"
+stock_uefi = "uefi_a.img"
+setup_boot = "setup-boot.img"
+iomem = "iomem.txt"
+userdata_bytes = 17179869184 # Replace with your device's measured partition capacity.
+uefi = "uefi-sheng"
+uefi_python = "uefi-venv/bin/python"
+clang_bin = "/usr/lib/llvm-18/bin"
+# ipsw = "iPad_Pro_HFR_17.7.11_21H461_Restore.ipsw"
+# gpu_run = 47486205701 # Optional run ID. Use a run with an available artifact.
+# gpu_artifact = "unpacked-s9-userspace" # Optional local artifact directory.
+# ipsw_cache = "ipsw-cache"
+```
+
+Set `UNIXNU_UNIQUE_CHIP_ID` locally before invoking the command. Keep the config and key outside
+the checkout. The command fetches the pinned UniXNU, DarwinBoot, Pagani Drivers and NativeKeyStoreEvents
+sources. You can also supply their pinned checkout paths via `unixnu`, `darwinboot`,
+`pagani_drivers` and `keystore`. To download the GPU artifact automatically, sign in with
+GitHub CLI first. The command selects the latest successful S9 userspace run on `main` by default.
+If its artifact has expired, use a run with an available artifact or provide `gpu_artifact`.
+
+```bash
+python3 scripts/build-desktop-first-install.py --config "$INSTALL_CONFIG"
+```
+
+Add `--check` to verify the local prerequisites before running the build. The output directory
+contains `install/userdata.ext4` and `erhai-desktop-candidate.img`. Use a new output directory
+for each attempt and set `ipsw_cache` to reuse the extracted restore components. This command
+ends at offline image verification. Hardware acceptance remains a separate step.
+
+## First-install desktop inputs
+
+Prepare the APFS RAM Data seed on macOS with Python 3.12+, the pinned UniXNU checkout at
+`c1ecc5b74c9dc4ced13bcfbd81a2c3998025a5e5`, and DarwinBoot at
+`85332b317ee80898fc78939ea64e6ca52d3837a3`. The command extracts the pinned
+OS image, uses a temporary APFS disk and verifies the packed Data seed. Move the small
+`data.dbrdisk` and `seed.json` together to the Linux build host.
+
+```bash
+sudo "$(command -v python3)" scripts/prepare-desktop-install.py seed \
+    --unixnu "$UNIXNU" --darwinboot "$DARWINBOOT" --ipsw official \
+    --cache "$CACHE" --output "$RAM_DATA"
+```
+
+On Linux or WSL, install OpenSSL, e2fsprogs, e2tools and the UniXNU Linux toolchain with LZFSE.
+Use an empty output path and keep the IPSW cache and output on the same native Linux filesystem.
+Allow about 30 GiB total for the source member cache, decoded OS and ext4 image. Check out
+[Pagani Drivers](https://github.com/IssacL04/UniXNU-Pagani-Drivers/tree/c888efd3ce1b817d13f28783a77cf689cb2255c9)
+and [NativeKeyStoreEvents](https://github.com/UniXNU/NativeKeyStoreEvents/tree/e59bac4ad1ac8825919ae94da8440a64d8ab90b3)
+at the indicated revisions. Set `UNIXNU_UNIQUE_CHIP_ID` in the local environment. Set
+`$USERDATA_BYTES` to the target userdata partition capacity in bytes, a multiple of 4096.
+`$TOUCH_FIRMWARE` is the NT36536 XN242 blob checked by the desktop USB builder.
+The pinned firmware source is linked in the [USB build guide](usb-source-build.md).
+Use a local key path outside the repository. The command creates a key there if it is absent.
+
+```bash
+python3 scripts/prepare-desktop-install.py prepare \
+    --unixnu "$UNIXNU" --darwinboot "$DARWINBOOT" --ipsw official --cache "$CACHE" \
+    --pagani-drivers "$PAGANI_DRIVERS" --keystore "$KEYSTORE" --touch-firmware "$TOUCH_FIRMWARE" \
+    --ram-data "$RAM_DATA" --userdata-bytes "$USERDATA_BYTES" --private-key "$OWNER_KEY" \
+    --output "$INSTALL"
+```
+
+Both commands accept a local 21H461 IPSW path in place of `official`. The Linux step signs the
+two pinned OS images locally, makes `userdata.ext4` with the four paths used by the desktop
+kernel under `/ipados-test`, and reads all four back to verify their hashes. The files are
+written with allocated blocks so the kernel's pinned lwext4 reader can read their zero-filled regions. It verifies the
+APFS UUID in the Data seed and creates the device ADT using the hash-pinned OS volume UUID.
+`$INSTALL` contains the image and the inputs used by the boot-image build below.
+
+## Desktop candidate from local inputs
+
+Run from the repository root in Linux or WSL with Python 3.12+. Use a native Linux filesystem for
+the XNU and EDK2 build directories. Set up the UniXNU Linux toolchain using
+`scripts/linux/setup-toolchain.py` in the UniXNU checkout at `c1ecc5b74c9dc4ced13bcfbd81a2c3998025a5e5`.
+Set `UNIXNU_TOOLCHAIN` if installed outside `/opt/unixnu-linux`, and put its `llvm/bin` on `PATH`.
+For UEFI use the pinned checkouts from the [UEFI input table](#build-the-uefi-prefix), initialise
+their submodules, compile BaseTools and export `EDK_TOOLS_PATH`. Install the firmware project's
+Python requirements and `uefi_firmware` in the UEFI interpreter. Set `CLANG_BIN` to the directory
+containing the UEFI toolchain's `clang`, `llvm-lib` and `lld-link`, with a trailing slash. The
+Linux build was tested with LLVM 18 for UEFI. Use a disposable UEFI checkout,
+since the build applies the board patches and stages files under `Binaries/erhai`.
+
+Download `erhai-s9-metal-userspace-arm64-ios17` from a successful
+[S9 userspace workflow](https://github.com/linux0922/UniXNU-erhai/actions/workflows/erhai-s9-userspace.yml)
+run and unpack the inner `erhai-s9-userspace.tgz` so `$GPU_ARTIFACT` contains
+`SHA256SUMS` and `NativeAdrenoMetal.bundle`. The packing stage checks all artifact files and the
+4 KiB CodeDirectory hashes. It appends the two plugin identities to the original trust bundle.
+
+```bash
+python3 tools/build all --standard-permissions \
+    --ipsw official --ipsw-out "$BUILD/ipsw" \
+    --build-xnu --xnu-out "$BUILD/xnu" --install-inputs "$INSTALL" \
+    --unixnu "$UNIXNU" \
+    --gpu-artifact "$GPU_ARTIFACT" --gpu-out "$BUILD/gpu" \
+    --uefi "$UEFI" --darwinboot-u "$DARWINBOOT" --uefi-python "$UEFI_PYTHON" \
+    --stock-uefi "$STOCK_UEFI" --iomem "$IOMEM" --setup-boot "$SETUP_BOOT" \
+    --dtb-out "$BUILD/dtb" --uefi-work "$BUILD/uefi" \
+    --work "$BUILD/inputs" --a830-out "$BUILD/a830/libErhaiS9Metal639.a" \
+    --display-out "$BUILD/display/libErhaiPresentDisplay.late.a" \
+    --toml-out "$BUILD/unixnu.toml" \
+    --out "$BUILD/erhai-desktop-candidate.img"
+```
+
+The build checks the installation hashes before compiling and configures XNU with the Data
+UUID from the same run. To supply each part manually, replace `--install-inputs "$INSTALL"` with
+`--prepare-abi --data-volume-uuid "$DATA_VOLUME_UUID" --usb-source-inputs "$USB_INPUTS"`
+and `--data "$DATA_SEED" --adt "$ADT"`.
+
+`--ipsw` also accepts a local 21H461 restore file. `$STOCK_UEFI` is your exact OPD2413
+`uefi_a.img`. The command uses the Pagani DXE template in the UEFI submodule and verifies all
+46 extracted stock modules. `$IOMEM` and `$SETUP_BOOT` are the device memory map and the pinned
+setup kernel image. Keep device IDs and private keys local.
+
+This command selects standard sandbox permissions for the public GPU artifact. The
+packaging and structural checks are offline. Verify the desktop, touch, brightness and GPU output
+on the OPD2413 before promoting a candidate to a hardware-tested profile. Use the `ipsw`, `xnu`,
+`abi`, `gpu` and `uefi` stages to run those steps individually. For a prepared source build tree,
+use the manual inputs above with `--tree "$BUILD/xnu/erhai/tree" --skip tree`.
+For a rebuilt firmware volume from an earlier run, use `--fd`, `--skip uefi` and omit `--stock-uefi`.
+
 ## Inputs only you can supply
 
 Git in this repository cannot carry these. A build must stop and name the missing one instead of guessing.
 
-1. **iPadOS 17.7.11 (21H461) IPSW** from Apple. `scripts/prepare-gpu-ufs.py` turns it into the local-UFS root
-   volume and the RAM Data seed. Hash every output; the same volume must be used for build and for boot.
+1. **iPadOS 17.7.11 (21H461) IPSW** from Apple. The first-install commands turn it into signed local-UFS
+   inputs and the APFS RAM Data seed.
 2. **`unique-chip-id`** (a 16-hex-digit per-unit value). `board.toml` marks it `required`; the kernel hangs in
    `gethostuuid()` without it. Never commit it.
-3. **The root volume UUID** your IPSW produced (`chosen/root-matching`). `scripts/prepare-gpu-ufs.py` prints it;
-   without it XNU never matches the APFS volume it booted from.
+3. **The root volume UUID** for `chosen/root-matching`. The first-install command fills this from
+   the pinned 21H461 OS volume when it generates the ADT.
 4. **A macOS host** for `scripts/build-erhai-s9-userspace.py` (Metal plugin + Turnip, signed for iOS). Linux
    cannot produce this artifact. `.github/workflows/erhai-s9-userspace.yml` runs the same script on `macos-15`
    and uploads the bundle, so a fork of this repository can produce it without owning a Mac.

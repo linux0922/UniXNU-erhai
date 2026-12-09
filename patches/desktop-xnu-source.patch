@@ -1,0 +1,234 @@
+--- a/bsd/kern/bsd_init.c
++++ b/bsd/kern/bsd_init.c
+@@ -1006,6 +1006,12 @@
+ 	bsd_init_kprintf("calling inittodr\n");
+ 	inittodr(0);
+ 
++	extern bool erhai_wait_for_usb_root(void);
++	boot_progress_stage("waiting for verified USB root volumes");
++	if (!erhai_wait_for_usb_root()) {
++		panic("verified USB OS/SystemOS media did not become ready");
++	}
++
+ 	/* Mount the root file system. */
+ 	while (TRUE) {
+ 		int err;
+@@ -1308,6 +1314,12 @@
+ 	}
+ 
+ 	kern_return_t result = IOKitBSDInit();
++	unsigned int erhai_usb = 0;
++	if (result == KERN_SUCCESS &&
++	    PE_parse_boot_argn("erhai-usb", &erhai_usb, sizeof(erhai_usb)) && erhai_usb == 1) {
++		extern void erhai_usb_start(void);
++		erhai_usb_start();
++	}
+ #if (DEVELOPMENT || DEBUG) && defined(XNU_NATIVE_LEGACY_DISPLAY) && XNU_NATIVE_LEGACY_DISPLAY
+ 	/* The original IOSurface personality requires the genuine IOBSD resource.
+ 	 * The default-off framebuffer instrument may start only after publication.
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -1,4 +1,5 @@
+ #include <kern/boot_progress.h>
++#include <kern/early_boot_progress.h>
+ /*
+  * Copyright (c) 2000-2020 Apple Inc. All rights reserved.
+  *
+@@ -7094,10 +7095,12 @@
+ 	request.flags |= MNT_UNION;
+ #endif
+ 	if (device_vnode) vnode_put(device_vnode);
++	boot_progress_stage("SystemOS verify mounted OS");
+ 	root_authorized = (vfs_flags(root_mount) & MNT_RDONLY) && root_device != NODEV &&
+ 	    native_verified_block_root_authorized(root_device);
+ 	if (!root_authorized) goto done;
+ 	native_owner_cache_stage = 1;
++	boot_progress_stage("SystemOS resolve USB device");
+ 	if (!native_verified_block_volume_device(volume, &selected, device_path,
+ 	    sizeof(device_path))) goto done;
+ 	strlcpy(native_owner_cache_device_path, device_path, sizeof(native_owner_cache_device_path));
+@@ -7109,12 +7112,15 @@
+ 	memcpy(mount_data + 16, &mount_mode, sizeof(mount_mode));
+ 	memcpy(mount_data + 0x144, &anonymous_owner, sizeof(anonymous_owner));
+ 	memcpy(mount_data + 0x148, &anonymous_owner, sizeof(anonymous_owner));
++	boot_progress_stage("SystemOS copyout enter");
+ 	if ((error = copyout("apfs", request.type, 5)) != 0 ||
+ 	    (error = copyout(mountpoint, request.path, strlen(mountpoint) + 1)) != 0 ||
+ 	    (error = copyout(device_path, spec, strlen(device_path) + 1)) != 0 ||
+ 	    (error = copyout(mount_data, request.data, sizeof(mount_data))) != 0) goto done;
+ 	native_owner_cache_stage = 3;
++	boot_progress_stage("SystemOS mount syscall enter");
+ 	error = mount(p, &request, &result);
++	boot_progress_stage("SystemOS mount syscall returned");
+ 	native_owner_cache_mount_status = error;
+ 	if (error) goto done;
+ 	native_owner_cache_stage = 4;
+@@ -7196,82 +7202,6 @@
+ uint8_t native_owner_data_seed_sha256[32];
+ char native_owner_data_device_path[64];
+ 
+-/* Boot-time read-only union views of owner-provided GPU addon content over sealed system directories, mounted after the Data mount and
+- * before launchd starts: the Adreno Metal plugin bundle over /System/Library/Extensions (the original Metal discovery loads
+- * /System/Library/Extensions/<MetalPluginName>.bundle) and an owner launchd job over /System/Library/LaunchDaemons (a process outside
+- * every sandbox profile). Only with boot-arg sheng-gpu-addon=1. Never panics: a missing source directory or a refused mount only
+- * records its status. The backing directories are owner Data (not an authenticated immutable volume); code in them still has to
+- * pass AMFI through the loaded trust cache. */
+-extern volatile int native_bindfs_boot_mount;
+-volatile int native_gpu_addon_stage = 0;
+-volatile int native_gpu_addon_status = -1;
+-volatile int native_gpu_addon2_stage = 0;
+-volatile int native_gpu_addon2_status = -1;
+-static void
+-native_gpu_addon_mount(proc_t p, user_addr_t scratch, user_addr_t offset, const char *source, size_t source_size,
+-    const char *point, size_t point_size, const char *visible, const char *own, volatile int *stage, volatile int *status)
+-{
+-	vnode_t probe = NULLVP;
+-	int error;
+-	*stage = 1;
+-	error = vnode_lookup(source, 0, &probe, vfs_context_current());
+-	if (error) {
+-		*status = error;
+-		return;
+-	}
+-	vnode_put(probe);
+-	probe = NULLVP;
+-	*stage = 2;
+-	struct mount_args request = {.type = scratch + offset, .path = scratch + offset + 0x20,
+-	    .flags = MNT_RDONLY | MNT_UNION, .data = scratch + offset + 0x100};
+-	int32_t result = 0;
+-	if ((error = copyout("bindfs", request.type, 7)) || (error = copyout(point, request.path, point_size)) ||
+-	    (error = copyout(source, request.data, source_size))) {
+-		*status = error;
+-		return;
+-	}
+-	native_bindfs_boot_mount = 1;
+-	error = mount(p, &request, &result);
+-	native_bindfs_boot_mount = 0;
+-	if (error) {
+-		*status = error;
+-		return;
+-	}
+-	*stage = 3;
+-	/* The union must still show a sealed lower entry next to the owner's. */
+-	error = vnode_lookup(visible, 0, &probe, vfs_context_current());
+-	if (!error) {
+-		vnode_put(probe);
+-		probe = NULLVP;
+-		*stage = 4;
+-		/* ... and the owner's own entry must be visible through it (stage 5). */
+-		error = vnode_lookup(own, 0, &probe, vfs_context_current());
+-		if (!error) {
+-			vnode_put(probe);
+-			probe = NULLVP;
+-			*stage = 5;
+-		}
+-	}
+-	*status = error;
+-}
+-static void
+-native_gpu_addon_prepare(proc_t p, user_addr_t scratch)
+-{
+-	uint32_t enabled = 0;
+-	if (!PE_parse_boot_argn("sheng-gpu-addon", &enabled, sizeof(enabled)) || enabled != 1) {
+-		return;
+-	}
+-	static const char extensions_source[] = "/private/var/ngpu/addons", extensions_point[] = "/System/Library/Extensions";
+-	static const char daemons_source[] = "/private/var/ngpu/daemons", daemons_point[] = "/System/Library/LaunchDaemons";
+-	native_gpu_addon_mount(p, scratch, 0x400, extensions_source, sizeof(extensions_source), extensions_point,
+-	    sizeof(extensions_point), "/System/Library/Extensions/AGXMetalA10.bundle",
+-	    "/System/Library/Extensions/NativeAdrenoMetal.bundle/Info.plist", &native_gpu_addon_stage,
+-	    &native_gpu_addon_status);
+-	native_gpu_addon_mount(p, scratch, 0x600, daemons_source, sizeof(daemons_source), daemons_point, sizeof(daemons_point),
+-	    "/System/Library/LaunchDaemons/com.apple.backboardd.plist",
+-	    "/System/Library/LaunchDaemons/org.blu-sharky.adrenoprobed.plist", &native_gpu_addon2_stage, &native_gpu_addon2_status);
+-}
+-
+ static int
+ native_owner_data_prepare(proc_t p, user_addr_t scratch)
+ {
+@@ -7283,6 +7213,7 @@
+ #if defined(XNU_NATIVE_RAM_BLOCK) && XNU_NATIVE_RAM_BLOCK
+ 	/* The typed provider supplies logical seed identity for both dense and
+ 	 * sparse media. A sparse disk has no contiguous logical-byte address. */
++	boot_progress_stage("Data select packed RAM volume");
+ 	if (!native_ram_block_volume_seed(XNU_OWNER_DATA_VOLUME_UUID, &device, device_path,
+ 	    sizeof(device_path), &base, &size, native_owner_data_seed_sha256)) { error = ENOENT; goto done; }
+ 	/* The typed provider's disk may be far larger than 2 GiB (a persistent Data disk keeps only its seed's nonzero pages). */
+@@ -7316,6 +7247,7 @@
+ 	    (error = copyout(device_path, spec, strlen(device_path) + 1)) ||
+ 	    (error = copyout(payload, request.data, sizeof(payload)))) goto done;
+ 	native_owner_data_stage = 2;
++	boot_progress_stage("Data mount syscall enter");
+ 	error = mount(p, &request, &result);
+ 	if (error) goto done;
+ 	native_owner_data_stage = 3;
+@@ -7330,7 +7262,6 @@
+ 	if (actual != device || (vfs_flags(data_mount) & MNT_RDONLY) ||
+ 	    strcmp(vfs_statfs(data_mount)->f_fstypename, "apfs")) error = EINVAL;
+ 	if (!error) native_owner_data_stage = 4;
+-	if (!error) native_gpu_addon_prepare(p, scratch);
+ done:
+ 	if (data_root) vnode_put(data_root);
+ 	native_owner_data_status = error;
+@@ -8155,6 +8086,9 @@
+ 		boot_progress_process_stage(proc_getpid(p),p->p_name,"exec process signature enter");
+ 		error = proc_process_signature(p, &signature_failure_reason);
+ 		boot_progress_process_stage(proc_getpid(p),p->p_name,error ? "exec process signature REFUSED" : "exec process signature accepted");
++		if (error == 0) {
++			boot_progress_root(p->p_name, NULL, (uint64_t)proc_getpid(p));
++		}
+ 	}
+ 
+ 	if (0 == error) {
+--- a/bsd/miscfs/bindfs/bind_vfsops.c
++++ b/bsd/miscfs/bindfs/bind_vfsops.c
+@@ -77,8 +77,6 @@
+ #include <IOKit/IOBSD.h>
+ 
+ #include "bindfs.h"
+-
+-volatile int native_bindfs_boot_mount = 0;
+ 
+ #define BINDFS_ENTITLEMENT "com.apple.private.bindfs-allow"
+ 
+@@ -141,9 +139,8 @@
+ 		return ENOTSUP;
+ 	}
+ 
+-	/* check entitlement; the boot-time addon mount (kern_exec.c native_gpu_addon_prepare) runs before any
+-	 * entitled process exists and sets this flag around its own mount() call only */
+-	if (!native_bindfs_boot_mount && !IOCurrentTaskHasEntitlement(BINDFS_ENTITLEMENT)) {
++	/* check entitlement */
++	if (!IOCurrentTaskHasEntitlement(BINDFS_ENTITLEMENT)) {
+ 		return EPERM;
+ 	}
+ 
+@@ -233,9 +230,6 @@
+ 	sp->f_flags = flags;
+ 
+ 	xmp->bindm_flags = BINDM_CASEINSENSITIVE; /* default to case insensitive */
+-	if (native_bindfs_boot_mount) {
+-		xmp->bindm_flags |= BINDM_FORCE_ROOT;
+-	}
+ 
+ 	error = bindfs_vfs_getlowerattr(vnode_mount(lowerrootvp), &vfa, ctx);
+ 	if (error == 0) {
+--- a/makedefs/MakeInc.kernel
++++ b/makedefs/MakeInc.kernel
+@@ -235,7 +235,16 @@
+ else
+ 	@$(LOG_LD) "$(@F)"
+ 	$(_v)$(CAT) $(filter %.filelist,$+) < /dev/null > link.filelist
++ifeq ($(XNU_ERHAI_DESKTOP_RECORDS),1)
++	$(_v)$(MKDIR) $(TARGET)/$(KERNEL_FILE_NAME).link
++	$(_v)printf '%s\n' "$(LD_KERNEL_ARCHIVES)" > $(TARGET)/$(KERNEL_FILE_NAME).link/$(KERNEL_FILE_NAME).linkarchives
++	$(_v)printf '%s\n' "$(LDFLAGS_KERNEL) $(LD_KERNEL_LIBS) $(EXTRA_KC_LINKARGS)" > $(TARGET)/$(KERNEL_FILE_NAME).link/$(KERNEL_FILE_NAME).linkarguments
++	$(_v)$(TOUCH) $(TARGET)/.erhai-link-records
++	@echo "Erhai desktop linker inputs prepared"
++	@exit 86
++else
+ 	$(_v)$(LD) $(LDFLAGS_KERNEL) $(LDFLAGS_KERNEL_ONLY) -filelist link.filelist $(filter %.o,$+) -o $@ $(LD_KERNEL_LIBS) $(LD_KERNEL_ARCHIVES)
++endif
+ endif
+ 
+ $(TARGET)/compile_commands.json: $(addprefix $(TARGET)/,$(foreach component,$(COMPONENT_LIST),$(component)/$(CURRENT_KERNEL_CONFIG)/$(component).filelist))

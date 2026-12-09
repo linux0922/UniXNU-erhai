@@ -130,6 +130,8 @@ bool identify(const Io &io, Result &r)
         if (!linkUp(io, r)) return failed();
         r.endpointId = io.read(io.context, cfg, 0);
         if (r.endpointId == endpoint) {
+            r.config[0] = r.endpointId;
+            for (unsigned i = 1; i < 8; ++i) r.config[i] = io.read(io.context, cfg, i * 4);
             io.write(io.context, atu, regionControl, 0);
             if (!regionEnabled(io, false)) return failed();
             r.stage = Stage::Found;
@@ -141,6 +143,147 @@ bool identify(const Io &io, Result &r)
     }
     return failed();
 }
+bool configureBar(const Io &io, Result &r, uint32_t base)
+{
+    constexpr uint32_t memFirst = 0x40300000u, memLast = 0x63ffffffu;
+    if (r.stage != Stage::Found || base < memFirst || base > memLast ||
+        !io.controllerAccessible(io.context) || !linkUp(io, r) || !regionEnabled(io, false)) return false;
+    const auto close = [&]() {
+        io.write(io.context, atu, regionControl, 0);
+        const bool closed = regionEnabled(io, false);
+        if (!closed) r.cleanupFailed = true;
+        return closed;
+    };
+    if (!configureRegion(io) || !linkUp(io, r) || io.read(io.context, cfg, 0) != endpoint) {
+        close();
+        return false;
+    }
+    const uint32_t command = io.read(io.context, cfg, 4);
+    const uint32_t original = io.read(io.context, cfg, 0x10);
+    const uint32_t originalUpper = io.read(io.context, cfg, 0x14);
+    // This path owns an unassigned 64-bit BAR on a cold device. Leave Command unchanged.
+    if (command == UINT32_MAX || (command & 7u) || original != 4u || originalUpper != 0) {
+        close();
+        return false;
+    }
+    const auto restore = [&]() {
+        io.write(io.context, cfg, 0x14, originalUpper);
+        io.write(io.context, cfg, 0x10, original);
+        const bool restored = io.read(io.context, cfg, 0x10) == original &&
+                              io.read(io.context, cfg, 0x14) == originalUpper;
+        if (!restored) r.cleanupFailed = true;
+        return restored;
+    };
+    io.write(io.context, cfg, 0x10, 0xffffffffu);
+    io.write(io.context, cfg, 0x14, 0xffffffffu);
+    const uint32_t maskLow = io.read(io.context, cfg, 0x10);
+    const uint32_t maskHigh = io.read(io.context, cfg, 0x14);
+    const uint64_t mask = (uint64_t(maskHigh) << 32) | (maskLow & ~0xfu);
+    const uint64_t size = ~mask + 1;
+    if (!restore() || (maskLow & 0xfu) != original || !size || (size & (size - 1)) ||
+        size > uint64_t(memLast) - base + 1) {
+        close();
+        return false;
+    }
+    const uint64_t aligned = (base + size - 1) & ~(size - 1);
+    if (aligned + size - 1 > memLast) {
+        close();
+        return false;
+    }
+    r.barSize = uint32_t(size);
+    const uint32_t wanted = uint32_t(aligned) | original;
+    io.write(io.context, cfg, 0x10, wanted);
+    const uint32_t low = io.read(io.context, cfg, 0x10);
+    const uint32_t high = io.read(io.context, cfg, 0x14);
+    if (low != wanted || high != 0 || io.read(io.context, cfg, 4) != command) {
+        restore();
+        close();
+        return false;
+    }
+    if (!close()) {
+        if (regionEnabled(io, true) && linkUp(io, r)) restore();
+        close();
+        return false;
+    }
+    r.config[1] = command;
+    r.config[4] = low;
+    r.config[5] = high;
+    return true;
+}
+
+BarProbe probeBar(const Io &io, Result &r, uint32_t (*readBar)(void *, uint32_t), void *context,
+                  MhiSnapshot &snapshot)
+{
+    constexpr uint32_t memory = 2, memRegion = 0x200;
+    const uint32_t base = r.config[4] & ~15u;
+    snapshot = {};
+    if (!readBar || r.stage != Stage::Found || r.barSize < MhiProbeMapBytes || r.config[5] ||
+        base < 0x40300000 || r.barSize > 0x64000000 - uint64_t(base) || base >= 0x64000000 ||
+        !io.controllerAccessible(io.context) || !linkUp(io, r) || !regionEnabled(io, false) ||
+        io.read(io.context, atu, memRegion + regionControl) != 0) return BarProbe::Preconditions;
+
+    const uint32_t limit = base + r.barSize - 1;
+    const uint32_t bridgeWindow = ((base >> 16) & 0xfff0u) | (limit & 0xfff00000u);
+    const uint32_t oldWindow = io.read(io.context, dbi, 0x20);
+    const uint32_t rootCommand = io.read(io.context, dbi, 4) & 0xffffu;
+    if (oldWindow == UINT32_MAX || rootCommand == 0xffffu || (rootCommand & 7u))
+        return BarProbe::Preconditions;
+
+    const auto setCommand = [&](Window win, uint32_t command) {
+        // A zero status half does not acknowledge PCI Status W1C bits.
+        io.write(io.context, win, 4, command);
+        return (io.read(io.context, win, 4) & 0xffffu) == command;
+    };
+    const auto finish = [&](BarProbe result, bool endpointTouched, bool bridgeTouched) {
+        const bool endpointOff = !endpointTouched || (linkUp(io, r) && setCommand(cfg, 0));
+        const bool rootOff = !bridgeTouched || setCommand(dbi, rootCommand);
+        const bool bridgeRestored = !bridgeTouched || write(io, dbi, 0x20, oldWindow);
+        const bool memOff = write(io, atu, memRegion + regionControl, 0);
+        io.write(io.context, atu, regionControl, 0);
+        if (!endpointOff || !rootOff || !bridgeRestored || !memOff || !regionEnabled(io, false)) {
+            r.cleanupFailed = true;
+            return BarProbe::Cleanup;
+        }
+        return result;
+    };
+    if (!configureRegion(io) || !linkUp(io, r) || io.read(io.context, cfg, 0) != endpoint ||
+        (io.read(io.context, cfg, 4) & 0xffffu) || io.read(io.context, cfg, 0x10) != r.config[4] ||
+        io.read(io.context, cfg, 0x14) != 0) return finish(BarProbe::Mapping, false, false);
+
+    constexpr uint32_t offsets[] = {0, 8, 0xc, 0x10, 0x14, 0x18, 0x20};
+    const uint32_t settings[] = {0, base, 0, limit, base, 0, 0};
+    for (unsigned i = 0; i < sizeof offsets / sizeof *offsets; ++i)
+        if (!write(io, atu, memRegion + offsets[i], settings[i])) return finish(BarProbe::Mapping, false, false);
+    io.write(io.context, atu, memRegion + regionControl, regionEnable);
+    bool memEnabled = false;
+    for (unsigned i = 0; i < 5 && !memEnabled; ++i) {
+        memEnabled = io.read(io.context, atu, memRegion + regionControl) == regionEnable;
+        if (!memEnabled) io.delayUs(io.context, 1000);
+    }
+    if (!memEnabled) return finish(BarProbe::Mapping, false, false);
+    if (!write(io, dbi, 0x20, bridgeWindow) || !setCommand(dbi, rootCommand | memory))
+        return finish(BarProbe::Mapping, false, true);
+    if (!setCommand(cfg, memory) || !linkUp(io, r)) return finish(BarProbe::Mapping, true, true);
+
+    snapshot.length = readBar(context, 0x00);
+    snapshot.status = readBar(context, 0x48);
+    const bool valid = snapshot.length >= 0x4c && snapshot.length <= r.barSize &&
+                       !(snapshot.length & 3u) && snapshot.status != UINT32_MAX && linkUp(io, r);
+    if (valid) {
+        snapshot.version = readBar(context, 0x08);
+        snapshot.bhiOffset = readBar(context, 0x28);
+        snapshot.bhieOffset = readBar(context, 0x2c);
+        // The device supplies BAR-relative offsets. The BHI block can start
+        // at MHIREGLEN. Only dereference EXECENV within the mapped first page.
+        constexpr uint32_t execEnvOffset = 0x28;
+        const uint32_t bhi = snapshot.bhiOffset;
+        if (bhi >= snapshot.length && !(bhi & 3u) &&
+            bhi <= MhiProbeMapBytes - execEnvOffset - sizeof(uint32_t))
+            snapshot.execEnv = readBar(context, bhi + execEnvOffset);
+    }
+    return finish(valid && linkUp(io, r) ? BarProbe::Ready : BarProbe::Registers, true, true);
+}
+
 bool stopTraining(const Io &io)
 {
     return io.controllerAccessible(io.context) && update(io, parf, ltssm, train, 0);

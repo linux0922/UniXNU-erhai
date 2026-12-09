@@ -18,8 +18,11 @@ uint32_t read(const Board &board, Window window, uint32_t offset)
 
 void write(const Board &board, Window window, uint32_t offset, uint32_t value)
 {
-    if (window == Window::Config || (offset & 3) || offset > ranges[unsigned(window)].bytes - 4)
+    if ((offset & 3) || offset > ranges[unsigned(window)].bytes - 4)
         return;
+    if (window == Window::Config && ((offset != 0x10 && offset != 0x14 && (offset != 4 || (value & ~2u))) ||
+        read(board, Window::Atu, 4) != (1u << 31) || read(board, Window::Atu, 0) != 4 ||
+        read(board, Window::Atu, 0x14) != (1u << 24))) return;
     board.bus.write(board.bus.context, window, offset, value);
 }
 
@@ -149,6 +152,7 @@ ErhaiWifi::Io bind(Board &board, const Sm8750CmdDb *db, const Sm8750RpmhIo *rpmh
         [](void *p) {
             const auto &noc = static_cast<Board *>(p)->noc;
             return noc.release(noc.context);
-        }};
+        },
+        nullptr};   /* readRail: the board supplies its own power monitor */
 }
 } // namespace ErhaiWifiMmio

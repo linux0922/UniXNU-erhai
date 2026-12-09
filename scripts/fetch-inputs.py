@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """Materialise the non-repo build inputs from their pinned revisions.
 
-Two things the developer lane needs are other people's trees:
+The developer lane fetches several upstream trees:
 
   baseline/   the device tree this repo's linker compiles against
               (xuqian-git/UniXNU-erhai at baseline/PIN, plus the local overlay in baseline/)
   reference   the A830 compile reference (Shad0w23333/UniXNU-Pagani_SM8750 at baseline/PIN-PAGANI)
+  smmu4k      the A830 build's pinned ArmSmmu4K kit
+  lwext4      the local-UFS ext4 source at baseline/PIN-LWEXT4
 
-Both are fetched from codeload (no git remote needed, works behind a proxy that blocks github.com).
+The trees are fetched from codeload by commit.
 
     python3 scripts/fetch-inputs.py --work work/inputs
 """
@@ -27,6 +29,7 @@ REFERENCE_REPO = "Shad0w23333/UniXNU-Pagani_SM8750"
 # ArmSmmu4KLiveArena, and NativeAdrenoSmmuMemory.cpp then fails to aggregate-initialise it - which is
 # why the A830 archive build pins the kit instead of taking whatever ../UniXNU has checked out.
 SMMU_REPO = "UniXNU/ArmSmmu4K"
+LWEXT4_REPO = "gkostka/lwext4"
 
 
 def pinned(name):
@@ -52,7 +55,7 @@ def overlay(destination):
     source = REPO / "baseline"
     copied = 0
     for path in source.rglob("*"):
-        if not path.is_file() or path.name in {"PIN", "PIN-PAGANI", "PIN-SMMU", "README.md"}:
+        if not path.is_file() or path.name in {"PIN", "PIN-PAGANI", "PIN-SMMU", "PIN-LWEXT4", "README.md"}:
             continue
         if path.relative_to(source).parts[0] == "a830":
             continue
@@ -96,6 +99,11 @@ def main():
         shutil.rmtree(smmu)
     smmu.mkdir(parents=True)
     fetch(SMMU_REPO, pinned("PIN-SMMU"), smmu)
+    lwext4 = args.work / "lwext4"
+    if lwext4.exists():
+        shutil.rmtree(lwext4)
+    lwext4.mkdir()
+    fetch(LWEXT4_REPO, pinned("PIN-LWEXT4"), lwext4)
 
     print("\nuse with:")
     print(f"  --baseline {baseline}")
