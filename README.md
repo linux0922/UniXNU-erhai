@@ -2,6 +2,21 @@
 
 面向一加平板 2 Pro（OPD2413，代号 erhai，SM8750 平台）的 iPadOS / XNU 移植项目。本 fork 继续完善全程 USB 供盘、原生触控和板级驱动，欢迎同型号设备的使用者和开发者一起复现问题、提交日志和修复。
 
+## 快速开始 · 从源码构建桌面镜像
+
+1. **准备 RAM Data 和设备材料。** 在 macOS 生成 APFS RAM Data，把 `data.dbrdisk` 和 `seed.json` 一起带到 Linux 或 WSL。准备 OPD2413 的原厂 `uefi_a.img`、`setup-boot.img`、内存映射、触控固件和本机设备参数。构建脚本可从 Apple 官方下载所需的 iPadOS 17.7.11（21H461）组件。 [首次安装材料](docs/BUILD.md#first-install-desktop-inputs)
+2. **配置 Linux 或 WSL 构建环境。** 安装 UniXNU 工具链和 EDK2 BaseTools，按指南创建本地 `install.toml`，填入材料路径，并在当前终端设置 `UNIXNU_UNIQUE_CHIP_ID`。GPU 插件可由已登录的 GitHub CLI 从 Actions 获取，也可以用本机解包好的产物。 [工具链与配置示例](docs/BUILD.md#one-command-desktop-build)
+3. **预检并构建。** 在仓库根目录执行，把下面的配置路径换成你的实际路径。
+
+```bash
+git clone https://github.com/linux0922/UniXNU-erhai.git
+cd UniXNU-erhai
+python3 scripts/build-desktop-first-install.py --config /path/to/install.toml --check
+python3 scripts/build-desktop-first-install.py --config /path/to/install.toml
+```
+
+输出目录中的 `install/userdata.ext4` 是本地系统卷镜像，`erhai-desktop-candidate.img` 是启动候选。构建结束会做离线结构校验。请按安装指南准备设备，再用 Fastboot 临时启动，实测桌面、触控和亮度。默认配置关闭 Wi‑Fi 实验探针。 [安装与启动指南](docs/INSTALL.md)
+
 ## 当前状态（2026-12-05）
 
 本地 UFS 系统卷已能在 OPD2413 上进入桌面：A830 GPU 参与桌面合成与画面输出，触控、实体按键和原生亮度滑块可用。逐层验收状态和实机证据见 [docs/STATUS.md](docs/STATUS.md)；构建路径、必须由使用者自备的输入和已知失败形态见 [docs/BUILD.md](docs/BUILD.md)。给自动化代理的入口是 [AGENTS.md](AGENTS.md)（先跑 `tools/build doctor`）。
@@ -10,13 +25,9 @@
 
 12 月 5 日实测的本地镜像（`46f277ac…`）可进入 GPU 桌面。12 月 3 日的 Wi-Fi 诊断镜像（`wifi-uiwait`）同样进入设置，并完成 WCN7860 枚举和 MHI 寄存器读回。联网和 BHI 候选仍待实机验证。
 
-新用户可按 [桌面构建说明](docs/REPRODUCE.md) 选择组装或源码构建。源码入口能自动生成 USB 配套归档和桌面候选内核，需要准备好的 XNU 树和本机输入。有本机参考镜像时，也可直接用 `python tools/build reproduce --base ./erhai-repro-gpu.img`。各候选能否进入桌面以 [实测状态](docs/STATUS.md) 为准。
+有本机参考镜像时，也可按 [镜像复现指南](docs/REPRODUCE.md) 使用 `python3 tools/build reproduce --base ./erhai-repro-gpu.img`。各候选能否进入桌面以 [实测状态](docs/STATUS.md) 为准。
 
-## 自己构建
-
-首次构建先准备 macOS 生成的 RAM Data 和本机材料，再运行 [一键桌面构建](docs/BUILD.md#one-command-desktop-build)。入口会生成 UFS 镜像、签名清单和 ADT，编译并校验桌面候选镜像。
-
-有 OPD2413 本机材料后，可以用一条命令构建标准权限桌面候选。命令从 21H461 IPSW 提取原版内核和信任清单，编译 XNU 准备树、复核驱动 ABI、从本机原厂分区镜像提取 UEFI 模块，再把公开 Actions 生成的 GPU 插件和对应信任清单打包。产物需单独做 OPD2413 实机验收。参数和前置材料见 [桌面候选构建](docs/BUILD.md#desktop-candidate-from-local-inputs)。
+## 分阶段构建
 
 系统卷由使用者从自己的 IPSW 生成。驱动可以从源码编译，重链内核需要准备树及配套对象。准备树提供的链接参数和对象清单可以替代原始链接配方。
 
