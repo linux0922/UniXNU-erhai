@@ -14,7 +14,7 @@
 
 ## 自己构建
 
-首次安装先按 [桌面安装材料](docs/BUILD.md#first-install-desktop-inputs) 生成本机 UFS 镜像、签名清单、RAM Data 和 ADT。生成的目录可直接传给 `python3 tools/build all --install-inputs`。
+首次构建先准备 macOS 生成的 RAM Data 和本机材料，再运行 [一键桌面构建](docs/BUILD.md#one-command-desktop-build)。入口会生成 UFS 镜像、签名清单和 ADT，编译并校验桌面候选镜像。
 
 有 OPD2413 本机材料后，可以用一条命令构建标准权限桌面候选。命令从 21H461 IPSW 提取原版内核和信任清单，编译 XNU 准备树、复核驱动 ABI、从本机原厂分区镜像提取 UEFI 模块，再把公开 Actions 生成的 GPU 插件和对应信任清单打包。产物需单独做 OPD2413 实机验收。参数和前置材料见 [桌面候选构建](docs/BUILD.md#desktop-candidate-from-local-inputs)。
 

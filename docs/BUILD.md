@@ -281,6 +281,49 @@ There are two lanes. Pick by what you have, not by what is convenient.
 | **A. Hermetic** — upstream `UniXNU` at `upstream.rev` + this repo | macOS 15 runner (Xcode, iPhoneOS SDK), python 3.12 | kernel payload, Metal userspace bundle | works in CI for kernel payload + userspace bundle; **the A830 driver and display sources are still not wired into `board.toml`** |
 | **B. Developer** — `tools/build` on Linux | Ubuntu/WSL2, LLVM with an Apple target, a base image (or the parts it would supply) | archive + `kernel.macho` + image, with an offline verdict | this is how every image in `docs/STATUS.md` was produced, and what `tools/build` automates |
 
+## One-command desktop build
+
+After preparing the RAM Data seed on macOS and collecting the tablet's local inputs, use one
+command on Linux or WSL to generate the installation materials and boot candidate. Install the
+host tools described in [Desktop candidate from local inputs](#desktop-candidate-from-local-inputs)
+and use an initialized disposable UEFI checkout with compiled BaseTools.
+
+Save the following as a local TOML file. Relative paths are resolved against that file.
+
+```toml
+output = "erhai-first-build"
+owner_key = "keys/owner.pem"
+ram_data = "ram-data"
+touch_firmware = "nt36536-xn242.bin"
+stock_uefi = "uefi_a.img"
+setup_boot = "setup-boot.img"
+iomem = "iomem.txt"
+userdata_bytes = 17179869184 # Replace with your device's measured partition capacity.
+uefi = "uefi-sheng"
+uefi_python = "uefi-venv/bin/python"
+clang_bin = "/usr/lib/llvm-18/bin"
+# ipsw = "iPad_Pro_HFR_17.7.11_21H461_Restore.ipsw"
+# gpu_run = 47486205701 # Optional run ID. Use a run with an available artifact.
+# gpu_artifact = "unpacked-s9-userspace" # Optional local artifact directory.
+# ipsw_cache = "ipsw-cache"
+```
+
+Set `UNIXNU_UNIQUE_CHIP_ID` locally before invoking the command. Keep the config and key outside
+the checkout. The command fetches the pinned UniXNU, DarwinBoot, Pagani Drivers and NativeKeyStoreEvents
+sources. You can also supply their pinned checkout paths via `unixnu`, `darwinboot`,
+`pagani_drivers` and `keystore`. To download the GPU artifact automatically, sign in with
+GitHub CLI first. The command selects the latest successful S9 userspace run on `main` by default.
+If its artifact has expired, use a run with an available artifact or provide `gpu_artifact`.
+
+```bash
+python3 scripts/build-desktop-first-install.py --config "$INSTALL_CONFIG"
+```
+
+Add `--check` to verify the local prerequisites before running the build. The output directory
+contains `install/userdata.ext4` and `erhai-desktop-candidate.img`. Use a new output directory
+for each attempt and set `ipsw_cache` to reuse the extracted restore components. This command
+ends at offline image verification. Hardware acceptance remains a separate step.
+
 ## First-install desktop inputs
 
 Prepare the APFS RAM Data seed on macOS with Python 3.12+, the pinned UniXNU checkout at
