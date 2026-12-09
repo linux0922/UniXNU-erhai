@@ -70,38 +70,6 @@ def build_policy(inputs, output, scratch, clang):
                     "-o", output / "erhai-policy-index.o"], check=True)
 
 
-def build_storage_bindings(audit, mux, ramblock, output, scratch, clang):
-    """Bind the original storage class imports to the audited 21H461 addresses."""
-    if (audit.get("original_sha256") !=
-            "f18b4df865405f2a287b84977d7aca745e056d656d9fc9df1662970ce2969de7"
-            or audit.get("slide") != -0x1000000 or len(audit.get("methods", [])) != 190):
-        raise ValueError("The storage binding audit must describe the original 21H461 kernel")
-    imports = subprocess.check_output(["llvm-nm", "-uj", mux, ramblock], text=True).splitlines()
-    names = sorted({name for name in imports if name.startswith(
-        ("__ZN20IOBlockStorageDevice", "__ZNK20IOBlockStorageDevice", "__ZTV20IOBlockStorageDevice"))})
-    if not names:
-        raise ValueError("The desktop storage objects have no original class imports")
-    addresses = {entry["reference_name"]: entry["candidate_target"] for entry in audit["methods"]}
-    addresses.update({
-        "__ZN20IOBlockStorageDevice10gMetaClassE": audit["original_metaclass"],
-        "__ZN20IOBlockStorageDeviceC2EPK11OSMetaClass": audit["original_protected_constructor"],
-        "__ZN20IOBlockStorageDeviceD2Ev": audit["original_base_destructor"],
-        "__ZTV20IOBlockStorageDevice": audit["vtable"],
-    })
-    lines = []
-    for name in names:
-        if name not in addresses:
-            raise ValueError(f"No audited storage address for {name}")
-        address = int(addresses[name], 16)
-        if address % 4 or not 0xfffffff004000000 <= address < 0xfffffff007004000:
-            raise ValueError(f"Audited storage address outside the prelink region: {name}")
-        lines.extend((f".globl {name}", f".set {name}, {address:#x}"))
-    assembly = scratch / "erhai-storage-bindings.S"
-    assembly.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    subprocess.run([clang, "-target", "arm64-apple-ios17.0", "-c", assembly,
-                    "-o", output / "erhai-storage-bindings.o"], check=True)
-
-
 def build(args, stage):
     assert_revision(args.unixnu, CORE_REV)
     assert_revision(args.unixnu / "drivers/QcomGeniSpi", "eac47baefe6a5d2368a70351e6ad1b6361bedbe2")
@@ -119,13 +87,6 @@ def build(args, stage):
     (source / "NativeKeyStoreEvents.cpp").write_bytes(keystore)
     rows = (", ".join(f"0x{byte:02x}" for byte in firmware[i:i + 16]) for i in range(0, len(firmware), 16))
     (source / "ErhaiTouchFirmwareBytes.inc").write_text(",\n".join(rows) + "\n", encoding="utf-8")
-    if args.local_ufs:
-        touch = source / "ErhaiTouchDma.inc"
-        code = touch.read_text(encoding="utf-8")
-        gate = "&native_legacy_frame_count && native_legacy_frame_count >= 12 &&\n            "
-        if code.count(gate) != 1:
-            raise ValueError("Expected one frame gate in the touch DMA source")
-        touch.write_text(code.replace(gate, ""), encoding="utf-8")
 
     helper_path = stage / "build-pagani-battery.py"
     helper_path.write_bytes(read_pinned(args.compile_helper, COMPILE_HELPER_SHA))
@@ -139,7 +100,7 @@ def build(args, stage):
     smmu = args.unixnu / "kits/ArmSmmu4K"
     verified = args.tree / "kits/VerifiedRoot"
     dirs = (args.tree / ".cache/xnu-work/osfmk", args.tree / ".cache/xnu-work/bsd",
-            args.tree / "build/storage-abi/include", DEVICE / "baseline/drivers/NativeUfs",
+            args.tree / "build/storage-abi/include", DEVICE / "drivers/NativeUfs",
             verified / "include", geni, smmu)
     for directory in dirs:
         if not directory.is_dir():
@@ -153,8 +114,6 @@ def build(args, stage):
         "ERHAI_VERIFIED_CACHE=1", "ERHAI_POLICY_CACHE_PAGES=64",
         "ERHAI_KEYSTORE_EVENTS=1", "ERHAI_USB_ROOT=1",
     )
-    if args.local_ufs:
-        switches += ("ERHAI_LOCAL_ROOT=1",)
     flags = ["-mgeneral-regs-only", *helper["WARNINGS"], "-Wno-missing-field-initializers"]
     compile_one(cxx, source / "ErhaiMuxProbe.cpp", objects / "ErhaiMuxProbe.o",
                 flags + [f"-I{directory}" for directory in dirs] + [f"-D{flag}" for flag in switches])
@@ -167,15 +126,6 @@ def build(args, stage):
     compile_one(cc, source / "ErhaiVolatileData.c", objects / "ErhaiVolatileData.o", [])
     build_policy(args.usb_inputs, objects, stage, args.clang)
     helper["audit"](objects / "erhai-policy-index.o")
-    if args.local_ufs:
-        ramblock = args.tree / "build/native-ram-block/NativeRamBlock.o"
-        build_storage_bindings(audit, objects / "ErhaiMuxProbe.o", ramblock,
-                               objects, stage, args.clang)
-        if args.kernelcache:
-            platform = runpy.run_path(str(DEVICE / "scripts/build-desktop-usb-platform.py"))
-            platform["build"](args, objects, stage / "desktop-platform", helper, cxx, cc)
-    (objects / "profile.json").write_text(
-        json.dumps({"root": "local-ufs" if args.local_ufs else "usb"}) + "\n", encoding="utf-8")
     objects.rename(args.output)
     print(f"Built {args.output}. Remaining kernel stages must bind and link these objects.")
 
@@ -186,13 +136,7 @@ def main():
                  "keystore-source", "touch-firmware", "usb-inputs", "output"):
         parser.add_argument(f"--{name}", type=lambda value: Path(value).resolve(), required=True)
     parser.add_argument("--clang", required=True, help="LLVM clang for ARM64 iOS objects")
-    parser.add_argument("--local-ufs", action="store_true",
-                        help="build the read-only local-UFS root and early touch variant")
-    parser.add_argument("--kernelcache", type=lambda value: Path(value).resolve(),
-                        help="decompressed original 21H461 kernelcache for the full desktop companion")
     args = parser.parse_args()
-    if args.kernelcache and not args.local_ufs:
-        parser.error("--kernelcache requires --local-ufs")
     if args.output.exists():
         parser.error("output already exists")
     args.output.parent.mkdir(parents=True, exist_ok=True)

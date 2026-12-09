@@ -71,10 +71,6 @@ extern "C" uint32_t erhai_wifi_spmi_status(void) __attribute__((weak_import));
 extern "C" uint32_t erhai_wifi_spmi_sample(unsigned) __attribute__((weak_import));
 extern "C" uint32_t erhai_wifi_rail_vote(void) __attribute__((weak_import));
 extern "C" uint32_t erhai_wifi_cold_status(uint32_t *, uint32_t *) __attribute__((weak_import));
-extern "C" uint32_t erhai_wifi_cold_bar(uint32_t *) __attribute__((weak_import));
-extern "C" uint32_t erhai_wifi_cold_bar_size(void) __attribute__((weak_import));
-extern "C" void erhai_wifi_mhi_frame_retired() __attribute__((weak_import));
-extern "C" uint32_t erhai_wifi_mhi_probe(uint32_t *) __attribute__((weak_import));
 #include "ErhaiWifi.inc"
 static uint32_t backlightTraceCounts[4];
 static uint32_t backlightTraceOther[2];
@@ -167,15 +163,6 @@ static void drawErhaiTrace(IOMemoryMap *mapping, bool wifi) {
         }
     };
     drawLine(line, top);
-    if (wifi && top >= rowHeight && erhai_wifi_mhi_probe) {
-        uint32_t regs[6] = {0, 0, 0, 0, 0, UINT32_MAX};
-        const uint32_t result = erhai_wifi_mhi_probe(regs);
-        if (result) {
-            snprintf(line, sizeof line, "MHI MMIO=%u LEN=%x ST=%08x VER=%08x BHI=%x BHIE=%x EE=%x",
-                     result, regs[0], regs[1], regs[2], regs[3], regs[4], regs[5]);
-            drawLine(line, top - rowHeight);
-        }
-    }
     if ((vrmRead >> 40) == 2 && erhai_wifi_vrm_millivolts) {
         unsigned voltage[9];
         for (unsigned i = 0; i < sizeof voltage / sizeof *voltage; ++i)
@@ -205,15 +192,6 @@ static void drawErhaiTrace(IOMemoryMap *mapping, bool wifi) {
             if (cold) {
                 const size_t used = strlen(line);
                 snprintf(line + used, sizeof line - used, " CS=%u/%u/%x", cold, coldStage, coldId);
-                if (erhai_wifi_cold_bar) {
-                    uint32_t command = 0;
-                    const uint32_t bar = erhai_wifi_cold_bar(&command);
-                    const size_t used2 = strlen(line);
-                    // High bit of `command` carries whether the assignment stuck; the size is the sizing write's answer.
-                    const uint32_t size = erhai_wifi_cold_bar_size ? erhai_wifi_cold_bar_size() : 0;
-                    snprintf(line + used2, sizeof line - used2, " B=%x/%x/%u/%x", bar, command & 0x7fffffffu,
-                             command >> 31, size);
-                }
             }
         }
         drawLine(line, top + rowHeight);
@@ -1038,7 +1016,6 @@ public:
             removeValidated(request);
             IOMobileFramebufferLegacy::completeCurrentSwap();
             native_legacy_retirement_observed(this);
-            if (erhai_wifi_mhi_frame_retired) erhai_wifi_mhi_frame_retired();
             // The unchanged family has retired this generation and released
             // its current reference. Permit the next independently validated
             // single pending frame. Keep the latch set while completion can

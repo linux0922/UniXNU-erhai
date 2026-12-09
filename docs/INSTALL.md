@@ -7,8 +7,7 @@ the Android/Ubuntu install and the boot chain stay untouched. A reboot returns t
 
 - OnePlus Pad 2 Pro (OPD2413), bootloader unlocked
 - USB cable and a host with `fastboot`
-- The matching local iPadOS UFS system volumes already provisioned on the target
-- An image assembled for that target (see [desktop assembly](REPRODUCE.md))
+- The image you built (see `docs/BUILD.md`) or received
 
 ## Before you boot
 
@@ -30,10 +29,9 @@ A `FAIL` means do not copy it to the device. The lines that matter most:
 ## Boot
 
 ```bash
-fastboot devices                    # check the target serial
-fastboot -s SERIAL getvar product   # prints `sun` on this board
-fastboot -s SERIAL getvar unlocked  # must print `yes`
-fastboot -s SERIAL boot out/erhai-desktop.img
+fastboot devices              # the device id must appear
+fastboot getvar product       # prints `sun` on this board
+fastboot boot out/erhai.img   # temporary: uploads to RAM and boots it
 ```
 
 `Sending 'boot.img' … OKAY` / `Booting … OKAY` means the bootloader accepted it. Then watch the screen.
@@ -53,7 +51,7 @@ panel is black but the device still enumerates on USB, try raising the brightnes
 
 - **Stuck at the logo**, `retired<=5` and `HID=0`: the GPU fence timed out. Hold power ~15 s to return to Android,
   then retry the same image once; this failure is intermittent.
-- **Loader banner remains on screen**: check the live lines above it. A PID 1 trace confirms XNU has started. Record the last visible stage and `PRESENT frames` count.
+- **Stuck at `RAM RECOVERY 2 - expanding verified kernel`**: the kernel payload was not packed correctly, rebuild.
 - **Stuck at the UniXNU screen**: early kernel start failed (link or prelink), not a driver problem.
 - **No fastboot device**: the device is still in iPadOS. Hold power ~15 s, then `adb reboot bootloader`.
 

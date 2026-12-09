@@ -95,8 +95,6 @@ def main():
                         help="DarwinBootPkg/Driver directory, for DiagFont.h (a diagnostic font table "
                              "vendored from the Android bootloader)")
     parser.add_argument("--keep", action="store_true", help="keep the intermediate objects")
-    parser.add_argument("--standard-permissions", action="store_true",
-                        help="compile the display driver without the experimental sandbox grant")
     args = parser.parse_args()
 
     tree = args.tree.resolve()
@@ -120,8 +118,6 @@ def main():
     # meta_features.h is a build product of the kernel tree, next to the iokit development headers.
     meta = tree / "build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT"
     include = ["-I", str(stage)]
-    if args.standard_permissions:
-        include.append("-DERHAI_STANDARD_DISPLAY_PERMISSIONS")
     if (meta / "meta_features.h").is_file():
         include += ["-I", str(meta)]
     if args.darwinboot:

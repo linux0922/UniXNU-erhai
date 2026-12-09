@@ -4,11 +4,9 @@
 import argparse
 import hashlib
 import io
-import json
 import os
 from pathlib import Path
 import re
-import runpy
 import shutil
 import subprocess
 import sys
@@ -63,24 +61,8 @@ def build(args):
     if hashlib.sha256(args.dtb.read_bytes()).hexdigest() != (
             "9201ea6c07983a8c9fc74d3414bf7fcea46aa200f32b20f942bb4fc64a99133c"):
         raise ValueError("Expected the DTB produced by prepare-erhai-dtb.py")
-    drivers = args.uefi / "Binaries/erhai"
-    if args.stock_uefi:
-        recipe = runpy.run_path(str(Path(__file__).with_name("prepare-erhai-uefi-drivers.py")))
-        if drivers.is_dir():
-            with args.stock_uefi.open("rb") as stock:
-                stock_hash = hashlib.file_digest(stock, "sha256").hexdigest()
-            if stock_hash != recipe["STOCK_SHA256"]:
-                raise ValueError("Stock UEFI image differs from the verified board input")
-            mapping = recipe["DRIVER_MAP"]
-            for relative, expected in json.loads(mapping.read_text(encoding="utf-8")).items():
-                path = drivers / relative
-                if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != expected["sha256"]:
-                    raise ValueError(f"Existing Erhai DXE differs from the pinned stock module: {path}")
-        else:
-            pagani = args.pagani_binaries or args.uefi / "Binaries/pagani"
-            recipe["prepare"](args.stock_uefi, pagani, drivers)
-    elif not drivers.is_dir():
-        raise ValueError("Supply --stock-uefi or prepare Binaries/erhai first")
+    if not (args.uefi / "Binaries/erhai").is_dir():
+        raise ValueError("Prepare Binaries/erhai with prepare-erhai-uefi-drivers.py")
     args.work.mkdir(parents=True)
     package = args.work / "unixnu"
     darwinboot = args.work / "darwinboot"
@@ -115,14 +97,10 @@ def main():
     for name in ("uefi", "unixnu", "darwinboot", "dtb", "iomem", "work"):
         parser.add_argument(f"--{name}", type=lambda value: Path(value).resolve(), required=True)
     parser.add_argument("--stage-only", action="store_true", help="apply source patches without compiling")
-    parser.add_argument("--stock-uefi", type=lambda value: Path(value).resolve(),
-                        help="exact OPD2413 uefi_a.img used to prepare Erhai DXE inputs")
-    parser.add_argument("--pagani-binaries", type=lambda value: Path(value).resolve(),
-                        help="Pagani DXE directory (default: Binaries/pagani in the UEFI checkout)")
     args = parser.parse_args()
     try:
         build(args)
-    except (ImportError, OSError, ValueError, subprocess.CalledProcessError, tarfile.TarError) as error:
+    except (OSError, ValueError, subprocess.CalledProcessError, tarfile.TarError) as error:
         parser.exit(1, f"build-erhai-uefi: {error}\n")
 
 

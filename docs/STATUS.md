@@ -1,7 +1,7 @@
 # Status
 
 Target: OnePlus Pad 2 Pro **OPD2413** (`erhai`, SM8750 / Adreno 830), iPadOS **17.7.11 (21H461)**, booted with
-`fastboot boot`. Last reviewed **2026-12-05**.
+`fastboot boot`. Last reviewed **2026-12-02**.
 
 "Verified" means a line or picture observed on the device — not a build succeeding. Anything without that is listed as
 pending even when the code is written. Section order is current state first, history after.
@@ -19,7 +19,7 @@ pending even when the code is written. Section order is current state first, his
 | Backlight | ✅ | boots **lit** on the current baseline and the slider changes real brightness (2026-12-01); the 400 floor was removed; lock-screen off and wake recovery still untested |
 | GPU acceptance | 🟡 | no sustained frame-rate, interaction-time copy or fence-timeout numbers yet; intermittent stuck-at-logo is still unexplained (`retired=4~5`, `HID=0`, `timeout≈submit`) |
 | CPU topology / DVFS | ❌ | 8 cores run, but asymmetric (2+6) scheduling, frequency scaling and thermal behaviour are not implemented or measured |
-| Wi-Fi | 🟡 | WCN7860 enumerates and BAR0 reads back on `wifi-uiwait`. MHI READY remains clear and Wi-Fi connectivity is pending. |
+| Wi-Fi | ❌ | nine rails sample over SPMI (`SPMI=1ff/1f9`), `smpd4`/`smpf5` are still disabled, PCIe0 reports `PD=0`. SN4 readback works — `SN4=2/0/20004001 TCS=0/9/1/10101` (error 0, TCS Done) — after fixing the RPMh poll that waited for an IRQ flag past command completion. The rail-vote candidate (`erhai-wifi-rails=1`) is built but not booted |
 | Audio, battery gauge, Bluetooth, USB host | ❌ | no device evidence in this repository yet |
 
 ## Which image these rows describe
@@ -28,54 +28,7 @@ The table was measured on `Mu-erhai-local-ufs-smp8-a830-ngp-dmac-sysmem-bgrx.img
 (`193e085f2ece70c7c0183a4350368ba4837f8870d6225fe796f268c2523e0617`, kernel `c69ea053…`, addon
 `57c3b3a6c485a10747a22cfcc810c002ecf47ec5e4458794211b466fa2365cb5`).
 
-On 2026-12-03, `wifi-uiwait` reached Settings → General with the backlight visible. The same boot
-showed `CS=1/9/110e17cb B=40400004/100000/1/200000` and
-`MHI MMIO=1 LEN=00000100 STATUS=00000000`. The `wifi-bhi` candidate adds read-only
-`VER/BHI/BHIE/EE` after 16 retired frames with bus mastering disabled. Host tests and image readback
-passed for the local candidate. The original `wifi-bhi` reference image still awaits its own
-device test. See the [reproduction profiles](REPRODUCE.md) for full reference hashes.
-
-The repository sync passed the PCIe, Wi-Fi and MMIO host tests. All three assembly profiles were
-unpacked and compared with their original images using the maintainer's local parts. The updated
-display archive compiled under WSL. The display build now supports `--standard-permissions` to
-omit the experimental backlight grant. With that option for both display and kernel, the prepared
-local recipe linked and prelinked the BHI diagnostic sources with the standard sandbox checks.
-The resulting kernel payload SHA-256 is
-`dfc424596b637aa72262ae8d5dc75b6eb586c2aae90019c92110134a489ed541`.
-The standard-permission image, SHA-256
-`91282a90c85469d5eef65152989beab9ef66822c85d968d5dfdc4e4fdb93b4a8`,
-passed structural checks against the local BHI candidate. Only the kernel payload changed.
-On 2026-12-05 OPD2413 Fastboot reported `OKAY` for sending and temporarily booting that
-standard-permission image. The maintainer's photo shows a stall before the first presented frame.
-
-```text
-ROOT early touch HID start
-PRESENT state=0 frames=0 direct=0
-PID 1: loader entered
-PID 1: first SVC ESR=0000000056000080 PC=0000000100ccf78c
-PID 1 syscall 0x00000000000000c5
-PID 1: first page fault ESR=0000000092000007 PC=0000000100cc5a30
-PID 1 FAR 0x0000000100bf2000
-```
-
-The static loader banner still reads `expanding verified kernel`, while the live XNU trace shows
-PID 1 setup and userspace traps. The trap logger records only the first event in each category,
-so the first page fault does not identify the stall. No `MHI MMIO` row was observed. The
-frame-gated BHI readback requires 16 retired frames, so this boot produced no BHI evidence.
-A clean source build that reaches the desktop remains open.
-
-The Windows `desktop` reassembly was temporarily booted on OPD2413 on 2026-12-05
-(`90789c3bb8e5934a1708a45e76af983b3499113c0b6ff7ef9673743094a80f67`).
-Fastboot reported `OKAY` for sending and booting. The maintainer confirmed the desktop,
-swipe gestures and brightness adjustment. GPU handoff counters and colour were not recorded on this run.
-The compressed kernel matched the desktop reference (`25605f7d…`).
-
-The new-user desktop assembly was verified from a clean checkout snapshot using a parts directory
-without ADT, DTB or loader configuration. The command generated those three inputs and verified the
-pinned kernel, addon, firmware prefix, loader configuration and splash DTB. The fixture used a synthetic
-device ID and root UUID for the offline test. A separate-device boot has yet to be tested.
-
-The earlier backlight baseline is `Mu-erhai-local-ufs-smp8-a830-ngp-wifi-spmi-blguard.img`
+The **current bootable baseline** is `Mu-erhai-local-ufs-smp8-a830-ngp-wifi-spmi-blguard.img`
 (`f2bbaa730410e3e8d75cec5558658de7e7d58ab9bb4157204b0eac42a7afe0cf`): it adds the Wi-Fi/SPMI work and boots **lit**
 without help. Two findings from getting there:
 
@@ -152,63 +105,6 @@ exact argument list and object list the accepted kernel was built with. Copying 
 either — the same directory supplies `bsd_init.o` (patched, and different from the tree's copy), `NativeUfs.o`,
 and the USB/touch objects this profile links. Those are artefacts of the earlier USB-boot lane; rebuilding them
 from source is a project of its own, and the result would need a device to validate.
-
-The local-root BSD init transformation now starts from the prepared XNU source and compile record.
-The original `bsd_init.c` and `bsd_init.o` files are no longer read. The updated linker passed link
-and prelink with standard permissions. Before prelink the previous and updated kernels have identical
-code, data and 52,254 symbols, with only linker metadata differing. After prelink the prelink information
-also differs.
-
-The prepared-tree linker was tested with a companion input directory that omitted both saved
-`link-command.json` and `link.filelist`. It completed link and prelink using the XNU build records.
-Before prelink, the rebuilt kernel matched the legacy recipe's code, data and 52,254 symbols.
-The companion storage/USB build and prelink inputs still came from the maintainer's build.
-
-The next clean-input trial omitted both the reference SHA-256 object and the ext4 archive. The linker
-built both from source, and the 19-member lwext4 archive matched the original export and external
-reference sets. The SHA-256 object exported the same function, with an additional reference to the
-kernel's `memset`. Link, prelink, packing and readback passed with standard permissions. The image
-SHA-256 is `fca09c77840eee65452c90b1f96050c65f9d0bd37ca061c025af165c8e30183f`
-and the kernel payload SHA-256 is `66b7766aba7b35d1b183676b75375ae3daedc54bb4667fe11a34e8cd017f6456`.
-The next build also omitted the A830 reference kernel. Symbol isolation used the USB companion
-archive and the standalone SHA-256 export. The source kernels match across code, data and all
-52,254 defined symbols. The packaged image passed structural verification, SHA-256
-`7385f23d43376e8410d5d942b8ed23217c90d8e1231106c136152f5c8b32dc28`.
-The BHI candidates await device testing. The USB/touch companion build and Apple prelink inputs
-remain dependencies of the source path.
-
-The same linked input was prelinked using just the prepared tree, board settings and the SHA-256
-verified original kernelcache. The private prelink command JSON was absent. The prelinked Mach-O
-and the compressed payload (`ce9a0933e358845ebb060f6c173488d32e407d1290ab2b29c6de297959871ef6`)
-were byte-identical to the outputs produced with the saved command.
-
-The standalone USB companion assembles all 15 members without reading the old archive.
-Six members come from the local-UFS object build and two from the prepared XNU tree.
-The other seven objects and the matching HID source still need to be supplied individually.
-All 15 members retained their global symbol interfaces against the legacy archive.
-The normal `tools/build image --standard-permissions --usb-companion … --prelink-kernelcache …`
-path linked and prelinked with the maintainer's legacy reference and recovery directories absent.
-
-The resulting source desktop candidate retained the working image's loader configuration, firmware,
-DTB, ADT, trust cache, Data seed and GPU addon. The image passed offline inspection.
-Image SHA-256 `4a38a9b96cc9d53c575e4f71c809882ae812defe1eb42423f57707ace5b9753c`.
-Kernel SHA-256 `74070e9cb126cce22dfda4dfad7bec7b39dc206215c2459df16a215f4828b1a9`.
-Build sources digest `fc5bb79a659453cac62f592c9830200f2358b9c6994cdfc81ee3c7f873e67bf3`.
-The desktop candidate is pending device testing.
-
-The full companion now builds all seven previously supplied platform objects. The pinned prepared
-XNU tree and local 21H461 kernelcache qualify the controller ABI and provide the other prepared inputs.
-The rebuilt 15-member archive matches the legacy archive's global symbol interfaces.
-`tools/build all --usb-source-inputs … --prelink-kernelcache …` completed in an independent build
-directory with freshly fetched dependencies, a prepared XNU tree and local system payloads. It built
-the A830 and display archives, then packaged a desktop candidate without a donor image or the old
-`storage-build/` tree. Firmware, DTB, ADT, loader configuration, trust cache, Data seed and GPU addon
-matched the hardware-accepted desktop reference. This run reused a prepared XNU ABI tree.
-
-Source desktop image SHA-256 `f4d7905eb00422ddf911fb1aa6bcf7b4efecc572950586e061a41a1a494ce0ae`.
-Kernel SHA-256 `3ad6cf3fe6c5a22e6e2083d1a308ab66e78669c6317085e89be710428cec1328`.
-Build sources digest `4ddb89b3618ae34834cfc6564b6f3663d0f9ddf8c6837f7fd012ab8350ef1a47`.
-Offline inspection passed. Device testing is pending.
 
 So the honest statement of the boundary: the desktop profile relinks a kernel around objects kept next to a
 base image. Everything else — both archives, the ADT, the loader config, the DTB, the firmware, the container —
@@ -393,8 +289,8 @@ A kernel built against the from-source display archive links, packages and passe
 
 ## Open problems
 
-- **Source-build boot regression.** The December 5 source builds reached the verified-kernel expansion screen
-  with zero presented frames. The updated BHI sources and the newly reassembled profiles still need hardware tests.
+- **Not booted since `46f277ac…`.** Every image after that is "builds and passes structural checks", nothing more.
+  `tools/verify-build` says so in its own output.
 - **The display archive's bindings are not re-derived.** The archive builds here, but `original-bindings.o` comes from
   the ABI audit stored in the prepared tree; the audit itself needs the original 21H461 kernelcache. Mixing a new
   kernel with an older `libErhaiPresentDisplay.late.a` produces images that boot but show nothing new, or boot dark.
@@ -403,8 +299,8 @@ A kernel built against the from-source display archive links, packages and passe
   identical. Compare with `tools/compare-kernel`, not with `sha256sum`.
 - **One successful boot was never photographed.** `CPY n=1` / `NGP x/x/0` for kernel `25605f7d…` are not on record;
   that boot was confirmed by using the device.
-- **Wi-Fi connectivity is pending.** The latest hardware trace has PCIe enumeration and BAR0 readback.
-  BHI/BHIE and execution environment readings are pending on-device.
+- **Wi-Fi has no working power path.** Nine rails readable, two enable bits zero, no PMIC/NoC writes, link training
+  never started.
 - **The UEFI prefix is rebuilt, not reproduced.** It builds here (`tools/build uefi`, ~90 s once the toolchain is
   ready), but 17% of its bytes differ from the volume in the shipped image: PE timestamps, module ordering, and the
   DTB this repository generates. A container assembled with `--fd` is a different firmware, unproven on hardware.

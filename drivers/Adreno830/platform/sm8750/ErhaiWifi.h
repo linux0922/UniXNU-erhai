@@ -20,10 +20,6 @@ struct Io {
     // A failed acquisition must leave that vote unchanged.
     bool (*setInterconnect)(void *, const Sm8750RpmhRequest &);
     bool (*releaseInterconnect)(void *);
-    // What the board's own power monitor sees (SPMI on this board): index is ErhaiWifiPower::Supply, mV and the enable bit are the
-    // hardware state. Optional. Without it the preflight falls back to the APPS DRV's RPMh votes, which only describe what this OS
-    // voted - on a board whose rails were already turned on by the boot chain those read as zero.
-    bool (*readRail)(void *, unsigned index, uint32_t *millivolts, bool *enabled);
 };
 struct State {
     ErhaiPcieGcc::State gcc{};

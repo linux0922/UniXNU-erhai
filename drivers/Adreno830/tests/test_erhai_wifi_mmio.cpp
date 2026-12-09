@@ -63,18 +63,9 @@ int main() {
 
     const auto count = t.writes.size();
     io.pcie.write(io.pcie.context, ErhaiPcie::Window::Config, 0, 0);
-    io.pcie.write(io.pcie.context, ErhaiPcie::Window::Config, 0x10, 0xffffffffu);
     io.phy.write(io.phy.context, 0x2000, 0);
     assert(t.writes.size() == count);
     assert(io.pcie.read(io.pcie.context, ErhaiPcie::Window::Dbi, 1) == UINT32_MAX);
-    t.regs[{Window::Atu, 0}] = 4;
-    t.regs[{Window::Atu, 4}] = 1u << 31;
-    t.regs[{Window::Atu, 0x14}] = 1u << 24;
-    io.pcie.write(io.pcie.context, ErhaiPcie::Window::Config, 4, 6);
-    io.pcie.write(io.pcie.context, ErhaiPcie::Window::Config, 0x10, 0x40300004);
-    io.pcie.write(io.pcie.context, ErhaiPcie::Window::Config, 0x14, 0);
-    assert(t.writes.size() == count + 2);
-    assert((t.regs[{Window::Config, 0x10}] == 0x40300004));
 
     MappedBus mapped{};
     assert(!bindMappedBus(mapped).read);

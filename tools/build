@@ -11,16 +11,10 @@ Only stages that are actually reproducible are implemented. The rest say what th
 need instead of pretending, because a half-true build script wastes more time than none.
 """
 import argparse
-import contextlib
-import hashlib
-import json
 import os
-import runpy
 import shutil
 import subprocess
 import sys
-import tempfile
-import uuid
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
@@ -81,8 +75,9 @@ def stage_doctor(args):
     for name, ok, detail in rows:
         print(f"  {'ok  ' if ok else 'MISS'} {name:<{width}}  {detail}")
     print("\nThe container's structure is in the repository (baseline/container), so a donor image is not needed:")
-    print("`tools/build all --gpu-artifact` prepares the addon and its matching trust bundle")
-    print("from the macOS userspace artifact and original IPSW trust data.")
+    print("`tools/build container --skeleton` assembles from parts. Still yours to produce: the GPU addon")
+    print("(scripts/build-erhai-s9-userspace.py on macOS, or the macos-15 workflow artifact) and the trust")
+    print("cache (your own key). Firmware, DTB, ADT, loader config, kernel and both archives build here.")
     return 0
 
 
@@ -92,64 +87,6 @@ def stage_inputs(args):
 
 def stage_tree(args):
     return run([str(REPO / "unixnu"), "--prepare"])
-
-
-def stage_xnu(args):
-    output = Path(args.xnu_out).resolve()
-    command = [PY, "scripts/prepare-desktop-xnu.py", "--output", output]
-    if args.xnu_source:
-        command += ["--source", args.xnu_source]
-    if args.unixnu:
-        command += ["--unixnu", args.unixnu]
-    if args.data_volume_uuid:
-        command += ["--data-volume-uuid", args.data_volume_uuid]
-    if args.xnu_jobs is not None:
-        command += ["--jobs", args.xnu_jobs]
-    code = run(command)
-    if code == 0:
-        args.tree = str(output / "erhai/tree")
-    return code
-
-
-def stage_ipsw(args):
-    if not args.ipsw:
-        print("ipsw needs --ipsw <local .ipsw> or --ipsw official", file=sys.stderr)
-        return 2
-    unixnu = args.unixnu or str(Path.home() / "UniXNU")
-    folder = Path(args.ipsw_out).resolve()
-    code = run([PY, "scripts/prepare-desktop-ipsw.py", "--unixnu", unixnu,
-                "--ipsw", args.ipsw, "--output", str(folder)])
-    if code == 0:
-        args.prelink_kernelcache = args.prelink_kernelcache or str(folder / "kernelcache.decompressed")
-        args.original_trust = args.original_trust or str(folder / "original-static-system.bundle")
-    return code
-
-
-def stage_abi(args):
-    if not args.tree or not args.prelink_kernelcache:
-        print("abi needs --tree with XNU compile records and --prelink-kernelcache (or --ipsw)",
-              file=sys.stderr)
-        return 2
-    command = [PY, "scripts/prepare-desktop-abi.py", "--tree", args.tree,
-               "--kernelcache", args.prelink_kernelcache, "--output", str(Path(args.tree) / "build"),
-               "--clang", args.usb_clang or "clang"]
-    if args.darwinboot:
-        command += ["--darwinboot", args.darwinboot]
-    return run(command)
-
-
-def stage_gpu(args):
-    if not args.gpu_artifact or not args.original_trust:
-        print("gpu needs --gpu-artifact and --original-trust (or --ipsw)", file=sys.stderr)
-        return 2
-    unixnu = args.unixnu or str(Path.home() / "UniXNU")
-    folder = Path(args.gpu_out).resolve()
-    code = run([PY, "scripts/prepare-desktop-gpu.py", "--unixnu", unixnu, "--output", str(folder),
-                "--artifact", args.gpu_artifact, "--original-trust", args.original_trust])
-    if code == 0:
-        args.addon = str(folder / "kernel.macho.gpuaddon")
-        args.trust = str(folder / "kernel.macho.trustcache")
-    return code
 
 
 def a830_source(args):
@@ -311,7 +248,7 @@ def stage_a830(args):
     return run(command)
 
 
-def stage_adt(args, output=None):
+def stage_adt(args):
     """Generate the guest ADT from board.toml, the way the hardware-tested image was made.
 
     The values are the ones the image that reached the Home Screen carries: eight MPIDRs, a 3 GiB
@@ -332,19 +269,14 @@ def stage_adt(args, output=None):
         print("adt needs --root-uuid: the APFS volume UUID your IPSW produced, written into "
               "chosen/root-matching so XNU finds the volume", file=sys.stderr)
         return 2
-    try:
-        root_uuid = str(uuid.UUID(args.root_uuid)).upper()
-    except ValueError:
-        print("adt needs a valid APFS volume UUID", file=sys.stderr)
-        return 2
-    out = Path(output or args.adt_out)
+    out = Path(args.adt_out)
     command = [PY, "scripts/make-erhai-adt.py", "--output", str(out),
                "--dram-size", payload["dram_size"],
                "--owned-memory-size", adt["owned_memory_size"],
                "--cpu-regs", adt["cpu_regs"],
                "--chip-id", adt["chip_id"],
                "--unique-chip-id", str(chip),
-               "--root-match-volume-uuid", root_uuid,
+               "--root-match-volume-uuid", args.root_uuid,
                # The local-UFS image does not publish ephemeral-storage; the USB lane does.
                "--omit-ephemeral-storage-property"]
     for flag, key in (("--ipad-identity", "ipad_identity"),
@@ -353,8 +285,7 @@ def stage_adt(args, output=None):
         if adt.get(key):
             command.append(flag)
     out.parent.mkdir(parents=True, exist_ok=True)
-    print(f"Generating the per-device ADT at {out}", flush=True)
-    return subprocess.run(command, cwd=REPO).returncode
+    return run(command)
 
 
 def stage_toml(args):
@@ -384,13 +315,13 @@ def stage_dtb(args):
 
 
 def stage_uefi(args):
-    built = Path(args.dtb_out) / "erhai.dtb"
-    firmware_dtb = args.dtb
-    if built.is_file() and (not firmware_dtb or (args.stage == "all" and args.setup_boot)):
-        firmware_dtb = str(built)
-    unixnu = args.unixnu_dir or args.unixnu
-    required = {"--uefi": args.uefi, "--unixnu-dir": unixnu, "--darwinboot-u": args.darwinboot_u,
-                "--dtb": firmware_dtb, "--iomem": args.iomem}
+    if not args.dtb:
+        built = Path(args.dtb_out) / "erhai.dtb"
+        if built.is_file():
+            args.dtb = str(built)
+            print(f"using the plain DTB from the dtb stage: {built}")
+    required = {"--uefi": args.uefi, "--unixnu": args.unixnu_dir, "--darwinboot": args.darwinboot_u,
+                "--dtb": args.dtb, "--iomem": args.iomem}
     missing = [name for name, value in required.items() if not value]
     if missing:
         print(f"uefi needs {', '.join(missing)} (see docs/BUILD.md)", file=sys.stderr)
@@ -400,11 +331,8 @@ def stage_uefi(args):
         return 2
     python = args.uefi_python or PY
     command = [python, "scripts/build-erhai-uefi.py",
-               "--uefi", args.uefi, "--unixnu", unixnu, "--darwinboot", args.darwinboot_u,
-               "--dtb", firmware_dtb, "--iomem", args.iomem, "--work", args.uefi_work]
-    for flag, value in (("--stock-uefi", args.stock_uefi), ("--pagani-binaries", args.pagani_binaries)):
-        if value:
-            command += [flag, value]
+               "--uefi", args.uefi, "--unixnu", args.unixnu_dir, "--darwinboot", args.darwinboot_u,
+               "--dtb", args.dtb, "--iomem", args.iomem, "--work", args.uefi_work]
     return run(command)
 
 
@@ -420,8 +348,6 @@ def stage_display(args):
                "--out", args.display_out]
     if args.darwinboot:
         command += ["--darwinboot", args.darwinboot]
-    if args.standard_permissions:
-        command.append("--standard-permissions")
     return run(command)
 
 
@@ -485,120 +411,6 @@ def stage_container(args):
     return run(check)
 
 
-REPRO_PARTS = {
-    "kernel": "kernel.macho",
-    "adt": "kernel.macho.adt",
-    "trust": "kernel.macho.trustcache",
-    "data": "data.dbrdisk",
-    "addon": "kernel.macho.gpuaddon",
-    "toml": "unixnu.toml",
-    "prefix": "uefi-prefix.bin",
-    "dtb": "erhai-splash.dtb",
-}
-
-
-def stage_reproduce(args):
-    """Assemble a pinned baseline using parts supplied by the builder."""
-    profiles = json.loads((REPO / "baseline/reproduction.json").read_text(encoding="utf-8"))
-    if args.profile not in profiles or bool(args.parts) == bool(args.base):
-        print(f"reproduce needs either --parts DIR or --base IMG and a profile ({', '.join(profiles)})",
-              file=sys.stderr)
-        return 2
-
-    profile = profiles[args.profile]
-    if not args.base:
-        return assemble_profile(args, Path(args.parts).resolve(), profile["sha256"])
-    if args.root_uuid or args.unique_chip_id or args.setup_boot:
-        print("use --parts to assemble an image for another device", file=sys.stderr)
-        return 2
-
-    base = Path(args.base).resolve()
-    if not base.is_file() or Path(args.out).resolve() == base:
-        print("reproduce needs an existing reference image and a different output path", file=sys.stderr)
-        return 2
-    digest = hashlib.sha256(base.read_bytes()).hexdigest()
-    if digest != profile["reference_sha256"]:
-        print(f"reference image SHA-256 mismatch for {args.profile}: expected "
-              f"{profile['reference_sha256']}, got {digest}", file=sys.stderr)
-        return 2
-    with tempfile.TemporaryDirectory(prefix="erhai-parts-") as staging:
-        parts_dir = Path(staging) / "parts"
-        code = run([PY, "tools/inspect-image", base, "--extract", parts_dir])
-        if code:
-            return code
-        args.against = args.against or str(base)
-        return assemble_profile(args, parts_dir, profile["sha256"])
-
-
-def assemble_profile(args, parts_dir, pinned):
-    output = Path(args.out).resolve()
-    paths = {}
-    generate_adt = bool(args.root_uuid or args.unique_chip_id)
-    if generate_adt and not (args.root_uuid and (args.unique_chip_id or
-                                               os.environ.get("UNIXNU_UNIQUE_CHIP_ID"))):
-        print("supply --root-uuid and the target chip ID to generate its ADT", file=sys.stderr)
-        return 2
-    for flag, name in REPRO_PARTS.items():
-        path = parts_dir / name
-        if output == path.resolve():
-            print(f"output would overwrite {path}", file=sys.stderr)
-            return 2
-        if flag == "adt" and generate_adt:
-            continue
-        if flag == "dtb" and args.setup_boot and not path.exists():
-            continue
-        if flag == "toml" and args.profile == "desktop" and not path.exists():
-            path = REPO / "baseline/desktop/unixnu.toml"
-        if not path.is_file() or not path.stat().st_size:
-            print(f"missing or empty {flag}: {path}", file=sys.stderr)
-            return 2
-        if output == path.resolve():
-            print(f"output would overwrite {path}", file=sys.stderr)
-            return 2
-        if name in pinned:
-            digest = hashlib.sha256(path.read_bytes()).hexdigest()
-            if digest != pinned[name]:
-                print(f"{name} SHA-256 mismatch: expected {pinned[name]}, got {digest}", file=sys.stderr)
-                return 2
-        paths[flag] = path
-
-    output.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix=".erhai-reproduce-", dir=output.parent) as staging:
-        folder = Path(staging)
-        if generate_adt:
-            paths["adt"] = folder / REPRO_PARTS["adt"]
-            code = stage_adt(args, paths["adt"])
-            if code:
-                return code
-        if "dtb" not in paths:
-            paths["dtb"] = folder / REPRO_PARTS["dtb"]
-            code = run([PY, "scripts/prepare-erhai-dtb.py", "--splash", "--setup-boot",
-                        str(Path(args.setup_boot).resolve()), "--output", str(paths["dtb"])])
-            if code:
-                return code
-            if hashlib.sha256(paths["dtb"].read_bytes()).hexdigest() != pinned[REPRO_PARTS["dtb"]]:
-                print("generated DTB differs from the selected desktop profile", file=sys.stderr)
-                return 2
-        candidate = folder / output.name
-        part_flags = [value for flag, path in paths.items() for value in (f"--{flag}", str(path))]
-        code = run([PY, "scripts/dev/assemble-container.py",
-                    "--skeleton", "baseline/container/fat16-140m.bin.gz",
-                    "--out", str(candidate), *part_flags])
-        if code:
-            return code
-        check = [PY, "tools/verify-build", str(candidate),
-                 "--kernel-sha256", pinned["kernel.macho"]]
-        if args.against:
-            check += ["--against", str(Path(args.against).resolve())]
-        code = run(check)
-        if code:
-            return code
-        candidate.replace(output)
-    digest = hashlib.sha256(output.read_bytes()).hexdigest()
-    print(f"{args.profile}: {output}  sha256 {digest}")
-    return 0
-
-
 def build_driver_objects(home: Path) -> int:
     """Compile the driver's per-source objects into `home/driver/obj`.
 
@@ -610,38 +422,6 @@ def build_driver_objects(home: Path) -> int:
     script = REPO / "drivers/Adreno830/scripts/build-adreno830.py"
     return run([PY, str(script), "--tree", str(home / "tree"), "--source", str(home / "driver"),
                 "--out", str(home / "driver")])
-
-
-def build_usb_companion(args, folder):
-    """Build the desktop USB companion from a prepared XNU tree and local inputs."""
-    root = Path(args.usb_source_inputs).resolve()
-    paths = {
-        "compile-helper": root / "build-pagani-battery.py",
-        "keystore-source": root / "NativeKeyStoreEvents.cpp",
-        "touch-firmware": root / "nt36536-xn242.bin",
-        "storage-audit": root / "storage-audit.json",
-    }
-    if args.prepare_abi:
-        paths["storage-audit"] = Path(args.tree).resolve() / "build/storage-audit.json"
-    for path in (*paths.values(), root / "OS.manifest.bin", root / "SystemOS.manifest.bin",
-                 root / "owner-public.pem"):
-        if not path.is_file():
-            print(f"Missing desktop USB input: {path}", file=sys.stderr)
-            return 2
-    tree = args.tree or str(Path.home() / "unixnu-pinned/out/erhai/tree")
-    unixnu = args.unixnu or str(Path.home() / "UniXNU")
-    objects = folder / "objects"
-    command = [PY, "scripts/build-usb-kernel-objects.py", "--tree", tree, "--unixnu", unixnu,
-               "--clang", args.usb_clang or "clang", "--local-ufs", "--usb-inputs", str(root),
-               "--kernelcache", str(Path(args.prelink_kernelcache).resolve()),
-               "--output", str(objects)]
-    for flag, path in paths.items():
-        command += [f"--{flag}", str(path)]
-    code = run(command)
-    if code:
-        return code
-    return run([PY, "scripts/assemble-usb-companion.py", "--tree", tree,
-                "--usb-objects", str(objects), "--output", str(folder / "companion")])
 
 
 def stage_image(args):
@@ -682,24 +462,10 @@ def stage_image(args):
         command += ["--display-archive", args.display_archive]
     if args.reader:
         command += ["--reader", args.reader]
-    if args.standard_permissions:
-        command.append("--standard-permissions")
     if not args.display_archive:
         print("--display-archive is required (see docs/BUILD.md)", file=sys.stderr)
         return 2
-    env = dict(os.environ)
-    if args.usb_companion:
-        env["ERHAI_USB_COMPANION"] = str(Path(args.usb_companion).resolve())
-    if args.prelink_kernelcache:
-        env["ERHAI_PRELINK_KERNELCACHE"] = str(Path(args.prelink_kernelcache).resolve())
-    with contextlib.ExitStack() as stack:
-        if args.usb_source_inputs:
-            folder = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="erhai-usb-")))
-            code = build_usb_companion(args, folder)
-            if code:
-                return code
-            env["ERHAI_USB_COMPANION"] = str(folder / "companion/libErhaiUsbArmCpu.a")
-        code = run(command, env=env)
+    code = run(command)
     if code:
         return code
     if not args.base:
@@ -709,28 +475,6 @@ def stage_image(args):
     if args.against:
         check += ["--against", args.against]
     return run(check)
-
-
-def use_install_inputs(args):
-    folder = Path(args.install_inputs).resolve()
-    if not args.build_xnu or any((args.base, args.adt, args.data, args.usb_source_inputs,
-                                  args.usb_companion, args.data_volume_uuid)):
-        print("--install-inputs requires --build-xnu and supplies the Data seed, ADT and USB inputs",
-              file=sys.stderr)
-        return 2
-    try:
-        recipe = runpy.run_path(str(REPO / "scripts/prepare-desktop-install.py"))
-        args.data_volume_uuid = recipe["read_install"](folder)
-    except (OSError, ValueError, KeyError) as error:
-        print(f"--install-inputs: {error}", file=sys.stderr)
-        return 2
-    args.adt = str(folder / "kernel.macho.adt")
-    args.data = str(folder / "data.dbrdisk")
-    args.usb_source_inputs = str(folder / "usb")
-    args.prepare_abi = True
-    if not args.prelink_kernelcache:
-        args.ipsw = args.ipsw or "official"
-    return 0
 
 
 def stage_all(args):
@@ -743,13 +487,9 @@ def stage_all(args):
     """
     # Fail before the slow work: preparing a tree clones upstream and takes minutes, so discovering
     # at the end that the parts were missing wastes all of it.
-    if args.install_inputs:
-        code = use_install_inputs(args)
-        if code:
-            return code
     if not args.base:
-        owed = [f"--{name}" for name in ("addon", "trust", "data") if not getattr(args, name)
-                and not (args.gpu_artifact and name in ("addon", "trust"))]
+        owed = [f"--{name}" for name in ("addon", "trust", "data")
+                if not getattr(args, name)]
         if not args.adt and not (args.root_uuid and
                                  (args.unique_chip_id or os.environ.get("UNIXNU_UNIQUE_CHIP_ID"))):
             owed.append("--adt, or --root-uuid with --unique-chip-id so the adt stage can build it")
@@ -763,45 +503,16 @@ def stage_all(args):
     def note(stage, why):
         skipped.append(f"{stage} ({why})")
 
-    if args.gpu_artifact and (args.base or args.addon or args.trust or not args.standard_permissions):
-        print("all with --gpu-artifact requires --standard-permissions and assembly from parts",
-              file=sys.stderr)
-        return 2
-    if args.prepare_abi and not ((args.build_xnu or args.tree) and (args.ipsw or args.prelink_kernelcache)):
-        print("all --prepare-abi needs --build-xnu or --tree, and --ipsw or --prelink-kernelcache",
-              file=sys.stderr)
-        return 2
-    if args.stock_uefi and ("uefi" in skip or not (args.uefi and args.iomem)):
-        print("all --stock-uefi needs --uefi and --iomem with the uefi stage enabled", file=sys.stderr)
-        return 2
-    if args.darwinboot_u and not args.darwinboot:
-        args.darwinboot = str(Path(args.darwinboot_u) / "DarwinBootPkg/Driver")
-    if args.ipsw:
-        code = stage_ipsw(args)
-        if code:
-            return code
-    if args.gpu_artifact:
-        code = stage_gpu(args)
-        if code:
-            return code
     if "inputs" in skip:
         note("inputs", "--skip")
     else:
         code = stage_inputs(args)
         if code:
             return code
-    if args.build_xnu:
-        code = stage_xnu(args)
-        if code:
-            return code
-    elif "tree" in skip:
+    if "tree" in skip:
         note("tree", "--skip")
     else:
         code = stage_tree(args)
-        if code:
-            return code
-    if args.prepare_abi:
-        code = stage_abi(args)
         if code:
             return code
 
@@ -887,10 +598,6 @@ STAGES = {
     "doctor": stage_doctor,
     "inputs": stage_inputs,
     "tree": stage_tree,
-    "xnu": stage_xnu,
-    "ipsw": stage_ipsw,
-    "abi": stage_abi,
-    "gpu": stage_gpu,
     "a830": stage_a830,
     "adt": stage_adt,
     "toml": stage_toml,
@@ -901,41 +608,19 @@ STAGES = {
     "verify": stage_verify,
     "image": stage_image,
     "all": stage_all,
-    "reproduce": stage_reproduce,
 }
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("stage", choices=sorted(STAGES))
-    parser.add_argument("--parts", help="directory of local inputs for reproduce")
-    parser.add_argument("--install-inputs", help="all: directory created by prepare-desktop-install.py prepare")
-    parser.add_argument("--profile", default="desktop", help="reproduce profile (default: desktop)")
-    parser.add_argument("--standard-permissions", action="store_true",
-                        help="build the display and kernel with standard sandbox checks")
     parser.add_argument("--base", help="base image carrying the GPU addon and trust bundle")
     parser.add_argument("--out", default="out/erhai.img")
     parser.add_argument("--work", default="work/inputs")
     parser.add_argument("--tree", help="prepared UniXNU tree (default: ~/unixnu-pinned/out/erhai/tree)")
-    parser.add_argument("--build-xnu", action="store_true", help="all: compile a new XNU tree for the desktop build")
-    parser.add_argument("--xnu-out", default="work/desktop-xnu", help="output root for the source XNU build")
-    parser.add_argument("--xnu-source", help="optional local Git mirror of the pinned upstream")
-    parser.add_argument("--xnu-jobs", type=int, help="parallel jobs for the source XNU build")
-    parser.add_argument("--data-volume-uuid", help="APFS Data UUID from seed.json (or ERHAI_DATA_VOLUME_UUID)")
     parser.add_argument("--a830-home", help="directory with libErhaiS9Metal639.a, inputs/ and driver/")
     parser.add_argument("--display-archive", help="libErhaiPresentDisplay.late.a built from these sources")
     parser.add_argument("--reader", help="GpuAddonReader.o (default: compiled from drivers/Adreno830)")
-    usb = parser.add_mutually_exclusive_group()
-    usb.add_argument("--usb-companion", help="local-UFS libErhaiUsbArmCpu.a from assemble-usb-companion.py")
-    usb.add_argument("--usb-source-inputs", help="local input directory for building the desktop USB companion")
-    parser.add_argument("--usb-clang", help="LLVM clang for desktop USB objects (default: clang on PATH)")
-    parser.add_argument("--prelink-kernelcache", help="local decompressed original 21H461 kernelcache")
-    parser.add_argument("--ipsw", help="local 21H461 restore IPSW, or official for Apple's pinned URL")
-    parser.add_argument("--ipsw-out", default="work/desktop-ipsw", help="output for the original kernelcache and trust")
-    parser.add_argument("--prepare-abi", action="store_true", help="generate the desktop ABI products in --tree")
-    parser.add_argument("--gpu-artifact", help="extracted directory of the macOS S9 userspace artifact")
-    parser.add_argument("--original-trust", help="original two-module trust bundle from the pinned IPSW")
-    parser.add_argument("--gpu-out", default="work/desktop-gpu", help="output for the GPU addon and matching trust")
     parser.add_argument("--inputs", help="A830 inputs directory (default: ~/erhai-a830-s0/inputs)")
     parser.add_argument("--unixnu", help="UniXNU checkout that carries the SMMU kit (default: ~/UniXNU)")
     parser.add_argument("--skip", help="comma-separated stages for `all` to skip, e.g. inputs,tree")
@@ -949,8 +634,6 @@ def main():
     parser.add_argument("--iomem", help="device iomem dump covering 0x8c0000000-0x9c0000000")
     parser.add_argument("--uefi-work", default="work/uefi", help="staging directory for the UEFI build")
     parser.add_argument("--uefi-python", help="interpreter with edk2toolext installed (default: this one)")
-    parser.add_argument("--stock-uefi", help="exact OPD2413 stock uefi_a.img for the UEFI build")
-    parser.add_argument("--pagani-binaries", help="Pagani DXE template directory for the UEFI build")
     parser.add_argument("--a830-out", default="work/a830/libErhaiS9Metal639.a")
     parser.add_argument("--display-out", default="work/display/libErhaiPresentDisplay.late.a")
     parser.add_argument("--darwinboot", help="DarwinBootPkg/Driver directory (supplies DiagFont.h)")
@@ -979,16 +662,6 @@ def main():
     parser.add_argument("--prefix", help="whole UEFI payload (shim included) to put in front of the image")
     parser.add_argument("--fd", help="raw firmware volume; the donor's boot shim is prepended")
     args = parser.parse_args()
-    if args.install_inputs and args.stage != "all":
-        parser.error("--install-inputs is for all")
-    if args.build_xnu and (args.stage != "all" or args.tree):
-        parser.error("--build-xnu is for all with no external --tree")
-    if args.usb_source_inputs and not args.prelink_kernelcache and not (args.stage == "all" and args.ipsw):
-        parser.error("--usb-source-inputs requires --prelink-kernelcache or all --ipsw")
-    if args.stage in ("abi", "gpu") and args.ipsw:
-        code = stage_ipsw(args)
-        if code:
-            return code
     return STAGES[args.stage](args)
 
 

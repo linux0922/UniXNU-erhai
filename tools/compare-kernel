@@ -39,14 +39,10 @@ def sections(path):
             cursor = offset + 72
             for _ in range(index):
                 name = data[cursor:cursor + 16].rstrip(b"\0").decode()
-                section_addr, section_size = struct.unpack_from("<QQ", data, cursor + 32)
+                section_size, = struct.unpack_from("<Q", data, cursor + 40)
                 section_offset, = struct.unpack_from("<I", data, cursor + 48)
-                section_type = struct.unpack_from("<I", data, cursor + 64)[0] & 0xff
                 if section_size:
-                    if section_type in (0x1, 0xc, 0x12):  # Mach-O zero-fill sections have no file bytes.
-                        body = struct.pack("<QQ", section_addr, section_size)
-                    else:
-                        body = data[section_offset:section_offset + section_size]
+                    body = data[section_offset:section_offset + section_size]
                     out[f"{segment},{name}"] = hashlib.sha256(body).hexdigest()
                 cursor += 80
         offset += size

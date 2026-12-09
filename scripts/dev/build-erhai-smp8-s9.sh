@@ -3,12 +3,6 @@ set -euo pipefail
 scripts=$(dirname "$(realpath "$0")")
 recovery=${ERHAI_RECOVERY:-$HOME/erhai-ram-recovery-v2}
 base=${ERHAI_BASE:-$recovery/recovery-local-ufs-touch-nt36536-hid-early-auto}
-baseline_archive=${ERHAI_USB_COMPANION:-"$base/storage-build/build/pagani-usb/libErhaiUsbArmCpu.a"}
-if [[ -n ${ERHAI_USB_COMPANION:-} ]]; then
-    usb_link_inputs=(--usb-companion "$baseline_archive")
-else
-    usb_link_inputs=(--mux "$base/storage-build/build/pagani-usb/ErhaiMuxBlock.o")
-fi
 gpu=${ERHAI_A830_HOME:-$HOME/erhai-a830-s0}
 tree=${ERHAI_TREE:-$HOME/unixnu-pinned/out/erhai/tree}
 work_root=${ERHAI_WORK:-$PWD/work}
@@ -68,7 +62,6 @@ if (( ${#triangle_options[@]} )); then
         --tree "$gpu/tree" --reference "$reference" \
         --inputs "$gpu/inputs" --driver "$gpu/driver" \
         --baseline "$base/source-kernel.macho" \
-        --baseline-archive "$baseline_archive" \
         --output "$candidate/triangle-build.a" \
         --stop-after fence --present "${triangle_options[@]}"
     for object in ErhaiGpuInputsProbe.o Adreno830Start.o Sm8750Rpmh.platform.o; do
@@ -127,14 +120,14 @@ for option in "${@:2}"; do
             --tree "$gpu/tree" --reference "$reference" \
             --inputs "$gpu/inputs" --driver "$gpu/driver" \
             --baseline "$base/source-kernel.macho" \
-            --baseline-archive "$baseline_archive" \
             --output "$candidate/s9-readback-build.a" \
             --stop-after metal --present --s9-readback "${probe_options[@]}"
-        # All nine, including the five Wi-Fi/PCIe objects: Adreno830Start.o calls into them from
-        # readErhaiWifiVrm, so dropping them is an undefined-symbol link failure, not a smaller kernel.
-        # That coupling is why a kernel built from today's sources carries Wi-Fi code and stops at
-        # "RAM RECOVERY 2 - expanding verified kernel"; see docs/STATUS.md.
-        for object in "${probe_objects[@]}"; do
+        # Only the four GPU members go into the kernel. The probe still needs the five Wi-Fi/PCIe
+        # objects - they are inside s9-readback-build.a - but the archive is linked with -force_load,
+        # so a member placed here ends up in the kernel whether or not anything references it, and a
+        # kernel carrying them stops at "RAM RECOVERY 2 - expanding verified kernel" with PRESENT
+        # frames=0. Adreno830Start.cpp builds them out unless ERHAI_WIFI_BRINGUP is set.
+        for object in Adreno830Start.o NativeAdrenoPublish.o A830SelfTest.o Sm8750Rpmh.platform.o; do
             llvm-ar p "$candidate/s9-readback-build.a" "$object" > "$candidate/$object"
             llvm-ar --format=darwin r "$gpu_archive" "$candidate/$object"
         done
@@ -148,7 +141,7 @@ if [[ " ${link_options[*]} " != *" --standard-gpu-permissions "* ]]; then
 fi
 python3 "$scripts/link-erhai-local-gpu.py" \
     --tree "$tree" --baseline "$base" \
-    "${usb_link_inputs[@]}" \
+    --mux "$base/storage-build/build/pagani-usb/ErhaiMuxBlock.o" \
     --smp-armcpu "$tree/drivers/ArmCpu/ArmCpu.cpp" \
     --display-archive "$display_archive" \
     --gpu-archive "$gpu_archive" \

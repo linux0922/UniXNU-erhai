@@ -239,115 +239,6 @@ static void erhai_usb_cable_progress(const char *label) {
         raise ValueError("USB trace changed the archive member list")
 
 
-def local_root_bsd_init(source):
-    usb_root = '''\textern bool erhai_wait_for_usb_root(void);
-\tboot_progress_stage("waiting for verified USB root volumes");
-\tif (!erhai_wait_for_usb_root()) {
-\t\tpanic("verified USB OS/SystemOS media did not become ready");
-\t}
-'''
-    local_root = '''\textern bool erhai_start_local_root(void);
-\tboot_progress_stage("starting read-only local iPadOS volumes");
-\tif (!erhai_start_local_root()) {
-\t\tpanic("verified local OS/SystemOS media did not become ready");
-\t}
-
-\t/* The local volumes already own their read-only backend. USB is diagnostics only. */
-\textern void erhai_usb_start(void);
-\terhai_usb_start();
-'''
-    if source.count(usb_root) != 1:
-        raise ValueError("Expected one verified USB root block in the prepared BSD init source")
-    return source.replace(usb_root, local_root)
-
-
-def prepared_link_command(args, objects, archive_name):
-    """Recreate the local-UFS link from the prepared XNU build records."""
-    name = "mach.development.bcm2837"
-    link_dir = objects / f"{name}.link"
-    arguments = shlex.split((link_dir / f"{name}.linkarguments").read_text())
-    archives = shlex.split((link_dir / f"{name}.linkarchives").read_text())
-    record = objects / "bsd/DEVELOPMENT/bsd_init.o.json"
-    compiler = json.loads(record.read_text().strip().rstrip(","))["arguments"][0]
-    linker = Path(os.environ.get("ERHAI_XNU_LD",
-                                "/opt/unixnu-linux/CommandLineTools/usr/bin/ld"))
-    if not linker.is_file():
-        raise ValueError(f"Mach-O linker missing: {linker}; set ERHAI_XNU_LD to its path")
-
-    force_load = "-Wl,-force_load,"
-    desktop_records = (objects / ".erhai-link-records").is_file()
-    prepared_archives = []
-    usb_count = 0
-    for value in archives:
-        if value.endswith("/" + archive_name):
-            usb_count += 1
-            path = args.usb_companion or args.baseline / "storage-build/build/pagani-usb" / archive_name
-            prepared_archives.append(force_load + str(path))
-        elif desktop_records and value.endswith("/libArmCpu.a"):
-            # The freshly built USB companion supplies the SMP ArmCpu object.
-            continue
-        elif value.startswith(force_load):
-            prepared_archives.append(force_load + str(args.tree / value[len(force_load):]))
-        elif value.startswith("-L"):
-            prepared_archives.append("-L" + str(args.tree / value[2:]))
-        elif value.endswith(".a"):
-            prepared_archives.append(str(args.tree / value))
-        else:
-            prepared_archives.append(value)
-    if usb_count == 0 and args.usb_companion and desktop_records:
-        prepared_archives.extend((force_load + str(args.usb_companion),
-                                  force_load + str(args.display_archive)))
-    elif usb_count != 1:
-        raise ValueError("Expected one Erhai USB archive in the prepared XNU recipe")
-
-    return [compiler, "--target=arm64-apple-ios17.0", f"--ld-path={linker}", *arguments,
-            "-Wl,-alias_list,all-alias.exp", "-filelist", str(objects / "link.filelist"),
-            "version.o", "lastkerneldataconst.o", str(args.baseline / "NativeUfs.o"),
-            str(args.baseline / "NativeAdrenoSha256.o"), "lastkernelconstructor.o",
-            "-o", str(args.baseline / "source-kernel.macho"),
-            *prepared_archives, str(args.baseline / "libErhaiExt4.a")]
-
-
-def supply_storage_libraries(command, objects, baseline, stage):
-    """Build local-root helper objects when a reference build does not supply them."""
-    compat = Path(__file__).resolve().with_name("ext4-compat")
-    repo = compat.parents[2]
-    compiler = [command[0], "--target=arm64-apple-ios17.0", "-ffreestanding", "-nostdlibinc",
-                "-O2", "-fno-builtin", "-mgeneral-regs-only", "-I", str(compat)]
-    for index, value in enumerate(command):
-        name = Path(value).name
-        if name not in {"NativeAdrenoSha256.o", "libErhaiExt4.a"} or (objects / value).is_file():
-            continue
-        output = stage / name
-        if name == "NativeAdrenoSha256.o":
-            source = repo / "drivers/Adreno830/NativeAdrenoSha256.cpp"
-            subprocess.run([*compiler, "-fstack-protector-strong", "-c", source, "-o", output],
-                           cwd=objects, check=True)
-        else:
-            lwext4 = Path(os.environ.get("ERHAI_LWEXT4_SOURCE") or baseline.parent / "lwext4").resolve()
-            if not (lwext4 / "src/ext4.c").is_file():
-                raise ValueError(f"lwext4 sources missing at {lwext4}; run tools/build inputs "
-                                 "or set ERHAI_LWEXT4_SOURCE to the pinned checkout")
-            flags = ["-I", str(lwext4 / "include"), "-fno-stack-protector",
-                     "-Dstrcpy=erhai_ext4_strcpy", "-DCONFIG_USE_DEFAULT_CFG=1",
-                     "-DCONFIG_HAVE_OWN_ERRNO=1", "-DCONFIG_DEBUG_PRINTF=0",
-                     "-DCONFIG_DEBUG_ASSERT=0", "-DCONFIG_UNALIGNED_ACCESS=1",
-                     "-DCONFIG_USE_USER_MALLOC=1", "-DCONFIG_JOURNALING_ENABLE=0"]
-            units = ("ext4", "ext4_balloc", "ext4_bcache", "ext4_bitmap", "ext4_block_group",
-                     "ext4_blockdev", "ext4_crc32", "ext4_debug", "ext4_dir", "ext4_dir_idx",
-                     "ext4_extent", "ext4_fs", "ext4_hash", "ext4_ialloc", "ext4_inode",
-                     "ext4_journal", "ext4_super", "ext4_trans", "ext4_xattr")
-            members = []
-            for unit in units:
-                member = stage / f"{unit}.o"
-                subprocess.run([*compiler, *flags, "-c", lwext4 / "src" / f"{unit}.c", "-o", member],
-                               cwd=objects, check=True)
-                members.append(member)
-            subprocess.run(["llvm-ar", "--format=darwin", "rcs", output, *members], check=True)
-        command[index] = str(output)
-        print(f"Built {name} from source")
-
-
 def link(args, stage):
     baseline = Path(os.environ.get("ERHAI_BASELINE") or (Path(__file__).parent / "erhai-public-baseline"))
     scripts = baseline / "scripts"
@@ -355,11 +246,16 @@ def link(args, stage):
     objects = args.tree / common["XNU_OBJECTS"]
     archive_name = common["ARCHIVE"]
     recipe = args.baseline / "link-command.json"
-    if recipe.is_file() and not args.usb_companion:
-        command = json.loads(recipe.read_text())
-    else:
-        command = prepared_link_command(args, objects, archive_name)
-        print("Using the link arguments and object list from the prepared XNU tree")
+    if not recipe.is_file():
+        # This profile relinks a kernel from a recorded recipe plus a few objects that live beside the
+        # base image. Saying so is more useful than a FileNotFoundError three frames down.
+        raise SystemExit(
+            f"{recipe} is missing.\n"
+            "The desktop profile relinks the kernel with a recorded link recipe and objects kept in the base\n"
+            "image directory: link-command.json, link.filelist, bsd_init.o, NativeUfs.o and the USB/touch\n"
+            "objects built for that image. Point --baseline at such a directory, or use a profile that does\n"
+            "not relink (--auto-s9 --s9-readback without --gpu-addon-install).")
+    command = json.loads(recipe.read_text())
     original_list = Path(command[command.index("-filelist") + 1])
     filelist = original_list.read_text().splitlines()
     if args.standard_gpu_permissions:
@@ -407,15 +303,15 @@ def link(args, stage):
         bindfs_source = (addon_xnu / paths[1]).read_text()
         common["rebuild"](objects / "bsd/DEVELOPMENT/bind_vfsops.o",
                           filelist, addon_xnu, lambda _original: bindfs_source)
-    bsd = args.baseline / "bsd_init.o"
-    record = objects / "bsd/DEVELOPMENT/bsd_init.o"
-    matching_bsd = [index for index, entry in enumerate(filelist) if entry in {str(bsd), str(record)}]
-    if len(matching_bsd) != 1:
-        raise ValueError("Expected one BSD init entry in the reference link recipe")
-    filelist[matching_bsd[0]] = str(record)
+    if str(args.baseline / "bsd_init.o") not in filelist:
+        raise ValueError("The reference link lacks the local root mount entry")
     if args.wait_for_smp or args.boot_handoff:
-        def wait_before_local_root(source):
-            source = local_root_bsd_init(source)
+        bsd = args.baseline / "bsd_init.o"
+        record = objects / "bsd/DEVELOPMENT/bsd_init.o"
+        filelist[filelist.index(str(bsd))] = str(record)
+
+        def wait_before_local_root(_source):
+            source = bsd.with_suffix(".c").read_text()
             marker = '\tboot_progress_stage("starting read-only local iPadOS volumes");'
             if source.count(marker) != 1:
                 raise ValueError("Unexpected local root entry")
@@ -742,28 +638,6 @@ erhai_s9_desktop_worker(void *arg, wait_result_t result)
 \t\t\tvisible = backlight_rows[page - 11];
 \t\t}
 """
-                        elif args.s9_handoff_status:
-                            panel_body = panel_body.replace("[11][76]", "[15][76]").replace("page < 11", "page < 15")
-                            panel_body = panel_body.replace("page == 4 || page >= 6",
-                                                            "page == 4 || (page >= 6 && page < 13)")
-                            source = source.replace("const char *rows[11];", "const char *rows[15];", 1)
-                            panel_body += """
-\t\tif (page == 13) {
-\t\t\textern void erhai_gop_handoff_banner(char *, unsigned int);
-\t\t\terhai_gop_handoff_banner(client, sizeof(panel[page]));
-\t\t\tvisible = client;
-\t\t} else if (page == 14) {
-\t\t\textern volatile unsigned int native_legacy_swap_accepted_count, native_legacy_swap_rejected_count;
-\t\t\textern volatile unsigned int native_legacy_rej_reason;
-\t\t\textern volatile int native_legacy_transfer_status;
-\t\t\tsnprintf(client, sizeof(panel[page]), "SWAP accepted=%u rejected=%u why=%u copy=%08x",
-\t\t\t    __atomic_load_n(&native_legacy_swap_accepted_count, __ATOMIC_RELAXED),
-\t\t\t    __atomic_load_n(&native_legacy_swap_rejected_count, __ATOMIC_RELAXED),
-\t\t\t    __atomic_load_n(&native_legacy_rej_reason, __ATOMIC_RELAXED),
-\t\t\t    (unsigned)__atomic_load_n(&native_legacy_transfer_status, __ATOMIC_RELAXED));
-\t\t\tvisible = client;
-\t\t}
-"""
                         else:
                             panel_body = panel_body.replace("[11][76]", "[13][76]").replace("page < 11", "page < 13")
                             source = source.replace("const char *rows[11];", "const char *rows[13];", 1)
@@ -771,43 +645,6 @@ erhai_s9_desktop_worker(void *arg, wait_result_t result)
 \t\trows[page] = visible;
 \t\t}
 \t\terhai_s9_desktop_panel(rows, sizeof(rows) / sizeof(rows[0]));""" + source[end + len(display):]
-                        if args.s9_ui_wait:
-                            sampler = "static int\nerhai_s9_find_ui_process"
-                            source = source.replace(sampler, """extern void erhai_s9_sample_ui_wait(proc_t, const char *, char *, unsigned);
-struct erhai_ui_wait_rows {
-\tchar springboard[76];
-\tchar backboard[76];
-};
-
-static int
-erhai_s9_find_ui_wait(proc_t proc, void *argument)
-{
-\tstruct erhai_ui_wait_rows *rows = argument;
-\tconst char *name = proc_best_name(proc);
-\tif (name && strcmp(name, "SpringBoard") == 0)
-\t\terhai_s9_sample_ui_wait(proc, "SB", rows->springboard, sizeof(rows->springboard));
-\tif (name && strcmp(name, "backboardd") == 0)
-\t\terhai_s9_sample_ui_wait(proc, "BB", rows->backboard, sizeof(rows->backboard));
-\treturn PROC_RETURNED;
-}
-
-""" + sampler, 1)
-                            rows_anchor = "\t\tconst char *rows[15];"
-                            source = source.replace(rows_anchor, """\t\tstatic struct erhai_ui_wait_rows waits;
-\t\tstatic unsigned int previous_retired;
-\t\tif ((sample % 16) == 0) {
-\t\t\tconst unsigned int retired = __atomic_load_n(&native_legacy_retired_frames, __ATOMIC_RELAXED);
-\t\t\twaits = (struct erhai_ui_wait_rows){0};
-\t\t\tif (sample >= 64 && retired < 16 && retired == previous_retired)
-\t\t\t\tproc_iterate(PROC_ALLPROCLIST | PROC_NOWAITTRANS,
-\t\t\t\t    erhai_s9_find_ui_wait, &waits, NULL, NULL);
-\t\t\tprevious_retired = retired;
-\t\t}
-""" + rows_anchor, 1)
-                            assign = "\t\trows[page] = visible;"
-                            source = source.replace(assign, """\t\tif (page == 1 && waits.springboard[0]) visible = waits.springboard;
-\t\tif (page == 6 && waits.backboard[0]) visible = waits.backboard;
-""" + assign, 1)
                         if args.backlight_panel:
                             source = source.replace("const char *rows[11];", "const char *rows[15];", 1)
                             loop = "\tfor (unsigned int sample = 0; sample < 1200; ++sample) {"
@@ -1059,8 +896,6 @@ erhai_s9_proc_cpu_ms(proc_t proc)
             return source
 
         common["rebuild"](record, filelist, stage, wait_before_local_root)
-    else:
-        common["rebuild"](record, filelist, stage, local_root_bsd_init)
     if args.boot_handoff:
         def show_pid1_entry(source):
             if args.gpu_addon_install:
@@ -1086,7 +921,7 @@ erhai_s9_proc_cpu_ms(proc_t proc)
 \t\t}
 """
             source = source.replace(anchor, probe + anchor)
-            if args.s9_dpu_late_arm or args.s9_ui_wait:
+            if args.s9_dpu_late_arm:
                 source += "\n" + Path(__file__).with_name("erhai-boot-ui-wait.inc").read_text()
             return source
 
@@ -1100,11 +935,10 @@ erhai_s9_proc_cpu_ms(proc_t proc)
     if args.trace_usb_core:
         trace_usb_core(args.baseline, original_archive, archive, stage,
                        args.reuse_usb_core_id, args.usb_post_dma)
-    if not args.usb_companion:
-        block = stage / "ErhaiMuxBlock.o"
-        mux = build_early_touch(args.baseline, original_archive, stage) if args.early_touch else args.mux
-        subprocess.run(["llvm-objcopy", "--remove-section=__DATA,__mod_init_func", mux, block], check=True)
-        subprocess.run(["llvm-ar", "--format=darwin", "r", archive, block], check=True)
+    block = stage / "ErhaiMuxBlock.o"
+    mux = build_early_touch(args.baseline, original_archive, stage) if args.early_touch else args.mux
+    subprocess.run(["llvm-objcopy", "--remove-section=__DATA,__mod_init_func", mux, block], check=True)
+    subprocess.run(["llvm-ar", "--format=darwin", "r", archive, block], check=True)
     if args.erhai_buttons:
         hid = build_button_hid(args.tree, original_archive, stage)
         subprocess.run(["llvm-ar", "--format=darwin", "r", archive, hid], check=True)
@@ -1120,8 +954,7 @@ erhai_s9_proc_cpu_ms(proc_t proc)
                                  boot_handoff=args.boot_handoff, desktop_banner=desktop_banner)
     progress, = (value for value in archives if value.endswith("/libBootProgress.a"))
     old_progress, = (value for value in command if value.endswith("/libBootProgress.a"))
-    old_display, = (value for value in command if value.endswith("/libNativeLegacyDisplay.late.a")
-                    or value == archive_flag + str(args.display_archive))
+    old_display, = (value for value in command if value.endswith("/libNativeLegacyDisplay.late.a"))
     new_list = stage / "link.filelist"
     new_list.write_text("\n".join(filelist) + "\n")
     substitutions = {
@@ -1141,7 +974,6 @@ erhai_s9_proc_cpu_ms(proc_t proc)
     command.append(archive_flag + str(args.gpu_archive))
     if args.gpu_addon_reader:
         command.append(str(args.gpu_addon_reader.resolve()))
-    supply_storage_libraries(command, objects, baseline, stage)
     result = subprocess.run(command, cwd=objects, capture_output=True, text=True)
     if result.returncode:
         # The linker's complaint is the only useful thing here, and `check=True` used to swallow it.
@@ -1163,13 +995,8 @@ erhai_s9_proc_cpu_ms(proc_t proc)
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ("tree", "baseline", "smp-armcpu", "display-archive", "gpu-archive", "output"):
+    for name in ("tree", "baseline", "mux", "smp-armcpu", "display-archive", "gpu-archive", "output"):
         parser.add_argument(f"--{name}", type=lambda value: Path(value).resolve(), required=True)
-    usb = parser.add_mutually_exclusive_group(required=True)
-    usb.add_argument("--mux", type=lambda value: Path(value).resolve(),
-                     help="mux object to install into the legacy USB companion")
-    usb.add_argument("--usb-companion", type=lambda value: Path(value).resolve(),
-                     help="local-UFS archive generated by assemble-usb-companion.py")
     parser.add_argument("--ufs-object", type=lambda value: Path(value).resolve())
     parser.add_argument("--wait-for-smp", action="store_true")
     parser.add_argument("--boot-handoff", action="store_true")
@@ -1193,10 +1020,6 @@ if __name__ == "__main__":
     parser.add_argument("--gpu-addon-install", action="store_true")
     parser.add_argument("--brief-desktop-panel", action="store_true")
     parser.add_argument("--backlight-panel", action="store_true")
-    parser.add_argument("--s9-ui-wait", action="store_true",
-                        help="Show bounded startup wait samples after display progress stops")
-    parser.add_argument("--s9-handoff-status", action="store_true",
-                        help="Show live NGP and swap checkpoints in the S9 panel")
     present = parser.add_mutually_exclusive_group()
     present.add_argument("--s9-present-once", dest="s9_present_frames", action="store_const", const=1)
     present.add_argument("--s9-present-burst", dest="s9_present_frames", action="store_const", const=24)
@@ -1209,16 +1032,6 @@ if __name__ == "__main__":
     comparison.add_argument("--s9-compare-direct", action="store_true")
     comparison.add_argument("--s9-profile-clock", action="store_true")
     args = parser.parse_args()
-    if args.usb_companion:
-        if args.usb_companion.name != "libErhaiUsbArmCpu.a" or not args.usb_companion.is_file():
-            parser.error("--usb-companion must name an existing libErhaiUsbArmCpu.a")
-        if args.trace_usb_core:
-            parser.error("--trace-usb-core requires the legacy USB companion source tree")
-    if args.s9_ui_wait and not args.s9_handoff_status:
-        parser.error("--s9-ui-wait requires --s9-handoff-status")
-    if args.s9_handoff_status and (not args.auto_s9 or not args.s9_readback or not args.gpu_addon_install
-                                   or args.backlight_panel or args.s9_present_frames):
-        parser.error("--s9-handoff-status requires the standard S9 readback and GPU addon panel")
     if args.backlight_panel and (not args.gpu_addon_install or args.brief_desktop_panel):
         parser.error("--backlight-panel requires the full static desktop panel")
     if args.brief_desktop_panel and (not args.gpu_addon_install or args.s9_present_frames or args.defer_usb):

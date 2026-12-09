@@ -2353,17 +2353,10 @@ index 0000000..6c79ba0
 +if __name__ == '__main__':
 +    main()
 diff --git a/scripts/build-xnu-4k-baseline.sh b/scripts/build-xnu-4k-baseline.sh
+index c0404ad..e56c360 100755
 --- a/scripts/build-xnu-4k-baseline.sh
 +++ b/scripts/build-xnu-4k-baseline.sh
-@@ -31,11 +31,15 @@
-     OBJROOT="$ROOT/build/availability" SYMROOT="$ROOT/build/availability" \
-     DSTROOT="$ROOT/.cache/fakeroot" CMAKE="$(command -v cmake)" NINJA="$(command -v ninja)"
- fi
-+DESKTOP_PATCH="$ROOT/scripts/desktop-xnu-source.patch"
-+if [ -f "$DESKTOP_PATCH" ] && git -C .cache/xnu-work apply --reverse --check "$DESKTOP_PATCH" >/dev/null 2>&1; then
-+  git -C .cache/xnu-work apply --reverse "$DESKTOP_PATCH"
-+fi
- # The optional observation hooks overlap existing root/exec patch context.
+@@ -35,7 +35,7 @@ fi
  # Remove them first so earlier independent patches retain their idempotent checks.
  # The same holds for the boot-time GPU addon mount (zzy), which edits the owner Data mount function inside the systemos patch.
  # Reverse newest first; the loop below re-applies them in name order.
@@ -2372,29 +2365,7 @@ diff --git a/scripts/build-xnu-4k-baseline.sh b/scripts/build-xnu-4k-baseline.sh
    if git -C .cache/xnu-work apply --reverse --check "$LATE_PATCH" >/dev/null 2>&1; then
      git -C .cache/xnu-work apply --reverse "$LATE_PATCH"
    fi
-@@ -48,6 +52,21 @@
- done
- export XNU_AVAILABILITY_PL=$ROOT/.cache/fakeroot/usr/local/libexec/availability.pl
- python3 scripts/prepare-xnu-source.py
-+if [ "${XNU_ERHAI_DESKTOP_RECORDS:-0}" = 1 ]; then
-+  git -C .cache/xnu-work apply "$DESKTOP_PATCH"
-+  rm -f "$ROOT/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/.erhai-link-records"
-+fi
-+# A Linux host builds with upstream clang and GNU tools (scripts/linux): rewrite the few sources that assume
-+# Apple's, and pass xnu's make what a Mac provides itself (host compiler, mig, memory and CPU counts).
-+XNU_HOST_MAKE_ARGS=()
-+if [ "$(uname -s)" = Linux ]; then
-+  python3 scripts/linux/prepare-xnu.py source
-+  export PLATFORM=iPhoneOS HOST_CC="$CLT_PREFIX/bin/xnu-host-cc" MIGCOM="$CLT_PREFIX/libexec/migcom"
-+  XNU_HOST_MAKE_ARGS=(TIGHTBEAMC=tightbeamc-not-supported BUILD_DSYM=0
-+    MEMORY_SIZE="$(( $(getconf _PHYS_PAGES) * $(getconf PAGE_SIZE) ))"
-+    SYSCTL_HW_PHYSICALCPU="$(nproc)" SYSCTL_HW_LOGICALCPU="$(nproc)"
-+    LD_KERNEL_LIBS="$ROOT/.cache/fakeroot/usr/local/lib/kernel/libcc_kext.a")
-+fi
- # The first pass of a new tree (XNU_BOOTSTRAP=1, set by the unixnu driver) only has to leave the compile records and
- # link.filelist for the archive builders that run after it, so it links without their archives.
- BOOTSTRAP=${XNU_BOOTSTRAP:-0}
-@@ -56,30 +75,40 @@
+@@ -56,30 +56,40 @@ if [ "$BOOTSTRAP" != 0 ] && [ "$BOOTSTRAP" != 1 ]; then
    exit 1
  fi
  BOOT_PROGRESS=${XNU_BOOT_PROGRESS:-0}
@@ -2440,68 +2411,7 @@ diff --git a/scripts/build-xnu-4k-baseline.sh b/scripts/build-xnu-4k-baseline.sh
      (out / 'mach.development.bcm2837.unstripped.noctf').unlink(missing_ok=True)
      out.mkdir(parents=True, exist_ok=True)
      stamp.write_text(identity)
-@@ -89,9 +118,13 @@
- fi
- export KERNEL_SDKROOT=$ROOT/.cache/fakeroot
- mkdir -p "$KERNEL_SDKROOT/usr/local/include/kernel" "$ROOT/build/xnu/obj/EXPORT_HDRS/libsa"
--ditto refer/libplatform/include "$KERNEL_SDKROOT/usr/local/include"
--ditto refer/libplatform/private "$KERNEL_SDKROOT/usr/local/include"
--ditto refer/libplatform/private/platform "$KERNEL_SDKROOT/System/Library/Frameworks/Kernel.framework/Versions/A/PrivateHeaders/platform"
-+copy_tree() {
-+  mkdir -p "$2"
-+  cp -R "$1/." "$2/"
-+}
-+copy_tree refer/libplatform/include "$KERNEL_SDKROOT/usr/local/include"
-+copy_tree refer/libplatform/private "$KERNEL_SDKROOT/usr/local/include"
-+copy_tree refer/libplatform/private/platform "$KERNEL_SDKROOT/System/Library/Frameworks/Kernel.framework/Versions/A/PrivateHeaders/platform"
- if [ ! -d refer/libdispatch/.git ]; then
-   git clone --depth 1 --branch "$LIBDISPATCH_TAG" https://github.com/apple-oss-distributions/libdispatch.git refer/libdispatch
- fi
-@@ -115,11 +148,15 @@
-     MACHINE_CONFIGS=BCM2837 KERNEL_CONFIGS=DEVELOPMENT \
-     RC_DARWIN_KERNEL_VERSION="$XNU_DARWIN" RC_ProjectSourceVersion="$XNU_VERSION" \
-     MAKEJOBS=-j"${JOBS:-4}" OBJROOT="$ROOT/build/xnu/obj" \
--    SYMROOT="$ROOT/build/xnu/sym" DSTROOT="$KERNEL_SDKROOT"
-+    SYMROOT="$ROOT/build/xnu/sym" DSTROOT="$KERNEL_SDKROOT" \
-+    "${XNU_HOST_MAKE_ARGS[@]}"
-   touch "$KERNEL_SDKROOT/.xnu-$XNU_VERSION-headers"
- fi
- if [ ! -f "$KERNEL_SDKROOT/usr/local/lib/kernel/libfirehose_kernel.a" ]; then
-   bash scripts/build-firehose.sh
-+fi
-+if [ "$(uname -s)" = Linux ]; then
-+  python3 scripts/linux/prepare-xnu.py libs
- fi
- # The baseline builds the kernel; `all` also checks the Apple kext export ABI.
- EXTRA_MAKE_ARGS=()
-@@ -179,7 +216,7 @@
-   exit 1
- fi
- if [ "$NATIVE_RAM_BLOCK" = 1 ]; then
--  if [ "${XNU_NATIVE_AES:-0}" != 1 ]; then
-+  if [ "${XNU_ERHAI_DESKTOP_RECORDS:-0}" != 1 ] && [ "${XNU_NATIVE_AES:-0}" != 1 ]; then
-     echo 'NativeRamBlock requires the qualified original storage/AES prelink closure' >&2
-     exit 1
-   fi
-@@ -253,7 +290,7 @@
-   echo 'XNU_OWNER_ROOT_AUDIT must be 0 or 1' >&2
-   exit 1
- fi
--if [ "$OWNER_ROOT_AUDIT" = 1 ] && [ "$OWNER_ROOT_PROBE" != 1 ]; then
-+if [ "${XNU_ERHAI_DESKTOP_RECORDS:-0}" != 1 ] && [ "$OWNER_ROOT_AUDIT" = 1 ] && [ "$OWNER_ROOT_PROBE" != 1 ]; then
-   echo 'The root-binding audit requires real owner-verified block crypto' >&2
-   exit 1
- fi
-@@ -262,7 +299,7 @@
-   echo 'XNU_OWNER_ROOT_TRUST must be 0 or 1' >&2
-   exit 1
- fi
--if [ "$OWNER_ROOT_TRUST" = 1 ] && { [ "$OWNER_ROOT_AUDIT" != 1 ] || [ "${XNU_NATIVE_VIRTIO_BLOCK:-0}" != 1 ]; }; then
-+if [ "${XNU_ERHAI_DESKTOP_RECORDS:-0}" != 1 ] && [ "$OWNER_ROOT_TRUST" = 1 ] && { [ "$OWNER_ROOT_AUDIT" != 1 ] || [ "${XNU_NATIVE_VIRTIO_BLOCK:-0}" != 1 ]; }; then
-   echo 'Owner root acceptance requires actual mounted-media binding and verified block storage' >&2
-   exit 1
- fi
-@@ -509,10 +546,12 @@
+@@ -509,10 +519,12 @@ if [ "$NATIVE_ARCH_TIMER" = 1 ] && [ "${XNU_ARMCPU:-0}" != 1 ]; then
    echo 'Architectural timer entry requires the actual ArmCpu interrupt provider' >&2
    exit 1
  fi
@@ -2515,54 +2425,15 @@ diff --git a/scripts/build-xnu-4k-baseline.sh b/scripts/build-xnu-4k-baseline.sh
    printf '%s\n' "$NATIVE_ARCH_TIMER" > "$NATIVE_TIMER_STAMP"
  fi
  NATIVE_PAN=${XNU_NATIVE_PAN:-0}
-@@ -608,7 +647,7 @@
-     KERNEL_EXTRA_ARCHIVES="$KERNEL_EXTRA_ARCHIVES -Wl,-force_load,$MOBILE_DISPLAY_ARCHIVE"
-     KERNEL_ARCHIVE_DEPENDENCIES="$KERNEL_ARCHIVE_DEPENDENCIES $MOBILE_DISPLAY_ARCHIVE"
-   fi
--  if [ "$NATIVE_LEGACY_DISPLAY" = 1 ]; then
-+  if [ "$NATIVE_LEGACY_DISPLAY" = 1 ] && [ "${XNU_ERHAI_DESKTOP_RECORDS:-0}" != 1 ]; then
-     LEGACY_DISPLAY_ARCHIVE=$ROOT/build/native-legacy-display/libNativeLegacyDisplay.late.a
-     test -f "$LEGACY_DISPLAY_ARCHIVE"
-     python3 - "$LEGACY_DISPLAY_ARCHIVE" "$ROOT" <<'PY_LEGACY_DISPLAY'
-@@ -660,7 +699,7 @@
-     KERNEL_EXTRA_ARCHIVES="$KERNEL_EXTRA_ARCHIVES -Wl,-force_load,$CONSOLE_ARCHIVE"
-     KERNEL_ARCHIVE_DEPENDENCIES="$KERNEL_ARCHIVE_DEPENDENCIES $CONSOLE_ARCHIVE"
-   fi
--  if [ "$NATIVE_RAM_BLOCK" = 1 ]; then
-+  if [ "$NATIVE_RAM_BLOCK" = 1 ] && [ "${XNU_ERHAI_DESKTOP_RECORDS:-0}" != 1 ]; then
-     RAM_BLOCK_ARCHIVE=$ROOT/build/native-ram-block/libNativeRamBlock.a
-     test -f "$RAM_BLOCK_ARCHIVE"
-     if [ "${XNU_NATIVE_VIRTIO_BLOCK:-0}" = 1 ]; then
-@@ -761,8 +800,8 @@
+@@ -761,7 +773,7 @@ if not stamp.exists() or stamp.read_text() != identity:
      directory.mkdir(parents=True, exist_ok=True)
      stamp.write_text(identity)
  PY
 -EXTRA_CFLAGS="$EXTRA_CFLAGS -DXNU_BOOT_PROGRESS=$BOOT_PROGRESS"
--make -C .cache/xnu-work "${XNU_BUILD_TARGET:-build}" SDKROOT="${XNU_SDKROOT:-iphoneos}" ARCH_CONFIGS=ARM64 \
 +EXTRA_CFLAGS="$EXTRA_CFLAGS -DXNU_BOOT_PROGRESS=$BOOT_PROGRESS -DXNU_EARLY_BOOT_PROGRESS=$EARLY_BOOT_PROGRESS"
-+if make -C .cache/xnu-work "${XNU_BUILD_TARGET:-build}" SDKROOT="${XNU_SDKROOT:-iphoneos}" ARCH_CONFIGS=ARM64 \
+ make -C .cache/xnu-work "${XNU_BUILD_TARGET:-build}" SDKROOT="${XNU_SDKROOT:-iphoneos}" ARCH_CONFIGS=ARM64 \
    MACHINE_CONFIGS=BCM2837 KERNEL_CONFIGS=DEVELOPMENT \
    ARCH_STRING_FOR_CURRENT_MACHINE_CONFIG=arm64 LARGE_MEMORY_DEFINE=-UARM_LARGE_MEMORY \
-   ARM64_LINK_ADDR=0xfffffff007004000 ARM64_PLKSEG_ADDR=0xfffffff004004000 \
-@@ -770,8 +809,16 @@
-   DEPLOYMENT_LINKER_FLAGS="-Wl,-ios_version_min,17.0" \
-   RC_DARWIN_KERNEL_VERSION="$XNU_DARWIN" RC_ProjectSourceVersion="$XNU_VERSION" \
-   BUILD_LTO=0 BOUND_CHECKS=0 BUILD_WERROR="${XNU_BUILD_WERROR:-0}" MAKEJOBS=-j"${JOBS:-4}" \
--  CFLAGS_EXTRA="$EXTRA_CFLAGS" "${EXTRA_MAKE_ARGS[@]}" \
--  OBJROOT="$ROOT/build/xnu/ios-obj" SYMROOT="$ROOT/build/xnu/ios-sym" DSTROOT="$ROOT/build/xnu/ios-dst"
-+  CFLAGS_EXTRA="$EXTRA_CFLAGS" "${EXTRA_MAKE_ARGS[@]}" "${XNU_HOST_MAKE_ARGS[@]}" \
-+  OBJROOT="$ROOT/build/xnu/ios-obj" SYMROOT="$ROOT/build/xnu/ios-sym" DSTROOT="$ROOT/build/xnu/ios-dst"; then
-+  :
-+else
-+  status=$?
-+  if [ "${XNU_ERHAI_DESKTOP_RECORDS:-0}" = 1 ] &&       [ -f "$ROOT/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/.erhai-link-records" ]; then
-+    exit 0
-+  fi
-+  exit "$status"
-+fi
- if [ "${XNU_SOURCE_CORECRYPTO14:-0}" = 1 ] && [ "$CRYPTO_BOOTSTRAP_MODE" = source ]; then
-   python3 scripts/seal-source-crypto-kernel.py \
-     build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped.noctf
 diff --git a/scripts/prepare-xnu-source.py b/scripts/prepare-xnu-source.py
 index 3c19f4d..5e0b9b9 100755
 --- a/scripts/prepare-xnu-source.py
@@ -3057,6 +2928,7 @@ index 417dc01..a8b2a8f 100644
  
  
 diff --git a/scripts/unixnu/kernel.py b/scripts/unixnu/kernel.py
+index 65e52bc..e4626d5 100644
 --- a/scripts/unixnu/kernel.py
 +++ b/scripts/unixnu/kernel.py
 @@ -1,6 +1,8 @@
@@ -3068,17 +2940,7 @@ diff --git a/scripts/unixnu/kernel.py b/scripts/unixnu/kernel.py
  from pathlib import Path
  
  from . import ipsw
-@@ -72,7 +74,8 @@
-     log('kernel: XNU')
-     for name in ('git', 'make', 'clang', 'cmake', 'ninja', 'unifdef'):
-         tool(name, 'brew install ' + name)
--    tool('xcodebuild', 'the kernel step builds with the Xcode iphoneos SDK')
-+    if os.uname().sysname != 'Linux' or not os.environ.get('XNU_TOOLCHAIN_BIN'):
-+        tool('xcodebuild', 'the kernel step builds with the Xcode iphoneos SDK')
-     script = ctx.tree / 'scripts/build-xnu-4k-baseline.sh'
-     if not script.is_file():
-         raise Error(f'{script} missing')
-@@ -87,7 +90,7 @@
+@@ -87,7 +89,7 @@ def build(ctx, modules):
          # skip the archive checks and link without the archives, so it stops at the link and only the records are
          # required of it.
          log('kernel: bootstrap pass for the compile records')
@@ -3087,12 +2949,10 @@ diff --git a/scripts/unixnu/kernel.py b/scripts/unixnu/kernel.py
          try:
              run(['bash', script], cwd=ctx.tree, env=subprocess_env, log_file=ctx.logs / 'kernel-bootstrap.log')
          except Error:
-@@ -100,6 +103,30 @@
-             log_file=ctx.logs / 'storage-headers.log')
-     build_archives(ctx, env)
+@@ -102,6 +104,30 @@ def build(ctx, modules):
      run(['bash', script], cwd=ctx.tree, env=env, log_file=ctx.logs / 'kernel.log')
-+
-+
+ 
+ 
 +def export_source(ctx):
 +    """Publish the source kernel for boards bringing up XNU without a kernelcache."""
 +    if ctx.board.get('kernel', {}).get('prelink'):
@@ -3115,9 +2975,11 @@ diff --git a/scripts/unixnu/kernel.py b/scripts/unixnu/kernel.py
 +    output.with_suffix('.json').unlink(missing_ok=True)  # A previous prelink report no longer describes this image.
 +    log(f'kernel: {output} (source only; no prelinked Apple drivers or root filesystem)')
 +    return output
- 
- 
++
++
  def prelink(ctx):
+     """Produce out/<device>/kernel/kernel.macho from the XNU build and the original kernelcache."""
+     log('kernel: prelink')
 diff --git a/drivers/ArmCpu/ArmCpu.cpp b/drivers/ArmCpu/ArmCpu.cpp
 index a1f7bc6..72cdd28 100644
 --- a/drivers/ArmCpu/ArmCpu.cpp
@@ -3458,76 +3320,3 @@ index 0000000..7f3b4a9
 +
 +if __name__ == '__main__':
 +    main()
-diff --git a/scripts/build-firehose.sh b/scripts/build-firehose.sh
---- a/scripts/build-firehose.sh
-+++ b/scripts/build-firehose.sh
-@@ -2,6 +2,9 @@
- set -euo pipefail
- ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
- cd "$ROOT"
-+# The kernel slice and deployment target follow the selected architecture and OS profiles.
-+ARCH=${UNIXNU_XNU_ARCH:-arm64}
-+IOS_VERSION=${UNIXNU_IOS_VERSION:-17.0}
- if [ ! -d .cache/libdispatch-work/.git ]; then
-   git clone --shared refer/libdispatch .cache/libdispatch-work
- fi
-@@ -21,12 +24,35 @@
- if p.read_text() != s:
-     p.write_text(s)
- PY
--xcodebuild install -project .cache/libdispatch-work/libdispatch.xcodeproj \
--  -target libfirehose_kernel -configuration Release -sdk iphoneos -jobs "${JOBS:-4}" \
--  ARCHS=arm64 VALID_ARCHS=arm64 ONLY_ACTIVE_ARCH=NO IPHONEOS_DEPLOYMENT_TARGET=17.0 \
--  CODE_SIGNING_ALLOWED=NO GCC_TREAT_WARNINGS_AS_ERRORS=NO \
--  OBJROOT="$ROOT/build/firehose/obj" SYMROOT="$ROOT/build/firehose/sym" \
--  DSTROOT="$ROOT/.cache/fakeroot" FAKEROOT_DIR="$ROOT/.cache/fakeroot"
-+if [ "$(uname -s)" = Linux ]; then
-+  # No Xcode: build the target as its xcconfig describes it. libfirehose_kernel is one source file and one
-+  # private header (installed through unifdef with COPY_HEADERS_UNIFDEF_FLAGS); symbols stay external, as
-+  # Xcode's GCC_SYMBOLS_PRIVATE_EXTERN=NO leaves them.
-+  FAKEROOT=$ROOT/.cache/fakeroot
-+  WORK=.cache/libdispatch-work
-+  mkdir -p build/firehose/obj "$FAKEROOT/usr/local/lib/kernel" "$FAKEROOT/usr/local/include/kernel/os"
-+  xcrun --sdk iphoneos clang -target "$ARCH-apple-ios$IOS_VERSION" -std=gnu11 -Os -g \
-+    -mkernel -nostdinc -Wno-packed \
-+    -DKERNEL=1 -DDISPATCH_USE_DTRACE=0 -DOS_ATOMIC_CONFIG_MEMORY_ORDER_DEPENDENCY=1 \
-+    -DOS_ATOMIC_CONFIG_STARVATION_FREE_ONLY=0 \
-+    -I"$WORK" -I"$FAKEROOT/System/Library/Frameworks/Kernel.framework/PrivateHeaders" \
-+    -I"$FAKEROOT/System/Library/Frameworks/Kernel.framework/Headers" \
-+    -I"$FAKEROOT/usr/local/include/os" -I"$FAKEROOT/usr/local/include/firehose" \
-+    -I"$FAKEROOT/usr/include" -I"$FAKEROOT/usr/local/include" -I"$WORK/../xnu-work/EXTERNAL_HEADERS" \
-+    -c "$WORK/src/firehose/firehose_buffer.c" -o build/firehose/obj/firehose_buffer.o
-+  rm -f "$FAKEROOT/usr/local/lib/kernel/libfirehose_kernel.a"
-+  xcrun libtool -static -o "$FAKEROOT/usr/local/lib/kernel/libfirehose_kernel.a" build/firehose/obj/firehose_buffer.o
-+  unifdef -DKERNEL=1 -DOS_FIREHOSE_SPI=1 -DOS_VOUCHER_ACTIVITY_SPI_TYPES=1 -UOS_VOUCHER_ACTIVITY_SPI \
-+    -o "$FAKEROOT/usr/local/include/kernel/os/firehose_buffer_private.h" \
-+    "$WORK/os/firehose_buffer_private.h" || [ $? -eq 1 ]
-+else
-+  xcodebuild install -project .cache/libdispatch-work/libdispatch.xcodeproj \
-+    -target libfirehose_kernel -configuration Release -sdk iphoneos -jobs "${JOBS:-4}" \
-+    ARCHS="$ARCH" VALID_ARCHS="$ARCH" ONLY_ACTIVE_ARCH=NO IPHONEOS_DEPLOYMENT_TARGET="$IOS_VERSION" \
-+    CODE_SIGNING_ALLOWED=NO GCC_TREAT_WARNINGS_AS_ERRORS=NO \
-+    OBJROOT="$ROOT/build/firehose/obj" SYMROOT="$ROOT/build/firehose/sym" \
-+    DSTROOT="$ROOT/.cache/fakeroot" FAKEROOT_DIR="$ROOT/.cache/fakeroot"
-+fi
- if [ -f .cache/fakeroot/usr/local/lib/kernel/liblibfirehose_kernel.a ]; then
-   cp .cache/fakeroot/usr/local/lib/kernel/liblibfirehose_kernel.a \
-     .cache/fakeroot/usr/local/lib/kernel/libfirehose_kernel.a
-diff --git a/scripts/build-corecrypto-14.py b/scripts/build-corecrypto-14.py
---- a/scripts/build-corecrypto-14.py
-+++ b/scripts/build-corecrypto-14.py
-@@ -34,8 +34,12 @@
- if subprocess.check_output(['git', '-C', SOURCE, 'status', '--porcelain'], text=True):
-     raise SystemExit('The crypto reference must stay immutable')
- OUT.mkdir(parents=True, exist_ok=True)
--subprocess.run(['plutil', '-convert', 'json', '-o', OUT / 'project.json',
--                SOURCE / 'corecrypto.xcodeproj/project.pbxproj'], check=True)
-+project_file = SOURCE / 'corecrypto.xcodeproj/project.pbxproj'
-+if sys.platform == 'linux':
-+    import pbxproj
-+    (OUT / 'project.json').write_text(json.dumps(pbxproj.load(project_file)))
-+else:
-+    subprocess.run(['plutil', '-convert', 'json', '-o', OUT / 'project.json', project_file], check=True)
- project = json.loads((OUT / 'project.json').read_text())
- objects = project['objects']
- parents = {child: key for key, value in objects.items() for child in value.get('children', [])}

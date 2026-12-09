@@ -16,17 +16,6 @@ bool checkRails(const Io &io, State &state)
         uint32_t voltage = 0, enabled = 0;
         Sm8750RpmhResult result{};
         const auto &rail = ErhaiWifiPower::rails[i];
-        if (io.readRail) {
-            uint32_t railMv = 0;
-            bool railOn = false;
-            if (!io.readRail(io.context, i, &railMv, &railOn) || !railOn ||
-                railMv < rail.minimumMv || railMv > rail.maximumMv) {
-                state.railError = 1u << i;
-                return false;
-            }
-            state.railMask |= 1u << i;
-            continue;
-        }
         const int rc = Sm8750RpmhReadVrm(io.rpmh, plan.addr[i], &voltage, &result);
         const int enableRc = rc ? rc : Sm8750RpmhReadVrm(io.rpmh, plan.addr[i] + 4, &enabled, &result);
         const uint32_t millivolts = voltage & 0x1fff;
